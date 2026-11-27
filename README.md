@@ -106,13 +106,15 @@ in each memory pool. Drawing-buffer totals exclude the driver's static previous-
 ### Stereoscopic display pipeline
 
 The `DisplayEinkET013TT1` driver and `DisplaySystem` interface support independent left- and
-right-eye rendering.
+right-eye rendering as well as a global stereo disparity offset (`-64` to `+64` pixels, clipping
+shifted edges and filling exposed edges with the background color).
 
 The driver retains one extra 8 KiB previous-image buffer even when stereo is off; a stereo
-screen allocates an additional 8 KiB drawing buffer only while active. Differing half-lines
-require separate per-eye SPI transfers rather than one broadcast, so active stereo adds
-update-time CPU/SPI work. The waveform count is unchanged; exact battery impact requires
-measuring current on the glasses.
+screen allocates an additional 8 KiB drawing buffer only while active. A nonzero global
+offset allocates two 8 KiB output buffers, released when set to zero, and shifts images only
+at display updates. Differing half-lines require separate per-eye SPI transfers rather than
+one broadcast, so active stereo adds update-time CPU/SPI work. The waveform count is unchanged;
+exact battery impact requires measuring current on the glasses.
 
 In the default simulator, press `v` to cycle between the left eye, right eye,
 red/cyan anaglyph, and cross-eyed side-by-side views.
