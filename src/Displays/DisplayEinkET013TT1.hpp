@@ -73,6 +73,8 @@ public:
                    ? ScreenSide::Right
                    : ScreenSide::Left;
     }
+    auto setStereoDisparity(int disparity) -> bool override;
+    [[nodiscard]] auto stereoDisparity() const -> int override { return stereoDisparity_; }
 #if !SIMULATOR
     [[nodiscard]] auto frameBufferMemoryReport() const -> std::string;
 #endif
@@ -133,6 +135,9 @@ protected:
     EyeCanvas gfxCanvas_;
     // Frame buffer for the right eye, only allocated while in stereo
     std::optional<EyeCanvas> rightCanvas_;
+    std::optional<EyeCanvas> shiftedLeftCanvas_;
+    std::optional<EyeCanvas> shiftedRightCanvas_;
+    int stereoDisparity_ = 0;
     // The canvas currently being drawn to (gfxClass_ points at it as well)
     GFXcanvas1 *drawCanvas_ = &gfxCanvas_;
     EinkET013TT1 driver_;
