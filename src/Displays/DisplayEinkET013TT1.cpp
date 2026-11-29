@@ -110,6 +110,12 @@ auto DisplayEinkET013TT1::frameBufferMemoryReport() const -> std::string {
 }
 #endif
 
+void DisplayEinkET013TT1::driverUpdate(const EinkET013TT1Waveform &waveform, int32_t vcom,
+                                       const EinkET013TT1Waveform &altWaveform, ScreenSide screen,
+                                       EinkBox box) {
+    driver_.update(waveform, gfxCanvas_.getBuffer(), vcom, altWaveform, screen, box);
+}
+
 void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bool clearFrameBuffer,
                                         int vcomNudge, DisplaySystem::UpdateType altUpdateType,
                                         ScreenSide screen, SolRect altRect) {
@@ -127,26 +133,25 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             // NOLINTBEGIN(bugprone-branch-clone) - keeping these duplicative for symmetry
             if (getInversion()) {
                 if (!fullRefreshNext_) {
-                    driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                                   BC_WAVEFORM_NONE, screen);
+                    driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE,
+                                 screen);
                 } else {
-                    driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                                   BC_WAVEFORM_NONE, screen);
+                    driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE,
+                                 screen);
                 }
             } else {
                 if (!fullRefreshNext_) {
-                    driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                                   BC_WAVEFORM_NONE, screen);
+                    driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE,
+                                 screen);
                 } else {
-                    driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                                   BC_WAVEFORM_NONE, screen);
+                    driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE,
+                                 screen);
                 }
             }
             // NOLINTEND(bugprone-branch-clone)
         } else {
             driver_.setBorder(bg == 0x00 ? BORDER_SETTING_BLACK : BORDER_SETTING_WHITE);
-            driver_.update(FULL_REFRESH_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(FULL_REFRESH_WAVEFORM_REGULAR, adjustedVcom, BC_WAVEFORM_NONE, screen);
         }
         break;
     case FULL:
@@ -156,24 +161,23 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             switch (altUpdateType) {
             // right now these are the only two supported
             case FAST:
-                driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                               BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, screen,
-                               {altRect.origin.x, altRect.origin.x + altRect.size.width,
-                                altRect.origin.y, altRect.origin.y + altRect.size.height});
+                driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom,
+                             BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, screen,
+                             {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                              altRect.origin.y, altRect.origin.y + altRect.size.height});
                 break;
             case ERASE:
-                driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                               ERASE_WAVEFORM_REGULAR, screen,
-                               {altRect.origin.x, altRect.origin.x + altRect.size.width,
-                                altRect.origin.y, altRect.origin.y + altRect.size.height});
+                driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, ERASE_WAVEFORM_REGULAR,
+                             screen,
+                             {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                              altRect.origin.y, altRect.origin.y + altRect.size.height});
                 break;
             default:
                 log_e("UNSUPPORTED ALT UPDATE TYPE");
                 break;
             }
         } else {
-            driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
         }
         break;
     case PARTIAL:
@@ -188,36 +192,35 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             numPartials_++;
 
             if (getInversion()) {
-                driver_.update(PARTIAL_REFRESH_WAVEFORM_INVERTED, gfxCanvas_.getBuffer(),
-                               adjustedVcom, BC_WAVEFORM_NONE, screen);
+                driverUpdate(PARTIAL_REFRESH_WAVEFORM_INVERTED, adjustedVcom, BC_WAVEFORM_NONE,
+                             screen);
             } else {
                 if (altUpdateType != UNSPECIFIED) {
                     switch (altUpdateType) {
                     // right now these are the only two supported
                     case FAST:
-                        driver_.update(PARTIAL_REFRESH_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(),
-                                       adjustedVcom, BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, screen,
-                                       {altRect.origin.x, altRect.origin.x + altRect.size.width,
-                                        altRect.origin.y, altRect.origin.y + altRect.size.height});
+                        driverUpdate(PARTIAL_REFRESH_WAVEFORM_REGULAR, adjustedVcom,
+                                     BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, screen,
+                                     {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                                      altRect.origin.y, altRect.origin.y + altRect.size.height});
                         break;
                     case ERASE:
-                        driver_.update(PARTIAL_REFRESH_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(),
-                                       adjustedVcom, ERASE_WAVEFORM_REGULAR, screen,
-                                       {altRect.origin.x, altRect.origin.x + altRect.size.width,
-                                        altRect.origin.y, altRect.origin.y + altRect.size.height});
+                        driverUpdate(PARTIAL_REFRESH_WAVEFORM_REGULAR, adjustedVcom,
+                                     ERASE_WAVEFORM_REGULAR, screen,
+                                     {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                                      altRect.origin.y, altRect.origin.y + altRect.size.height});
                         break;
                     default:
                         log_e("UNSUPPORTED ALT UPDATE TYPE");
                         break;
                     }
                 } else {
-                    driver_.update(PARTIAL_REFRESH_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(),
-                                   adjustedVcom, BC_WAVEFORM_NONE, screen);
+                    driverUpdate(PARTIAL_REFRESH_WAVEFORM_REGULAR, adjustedVcom, BC_WAVEFORM_NONE,
+                                 screen);
                 }
             }
         } else {
-            driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
             firstPartialTime_ = 0;
             numPartials_ = 0;
             au4Count_ = 0;
@@ -226,15 +229,14 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
     case FAST:
         if (!fullRefreshNext_) {
             if (getInversion()) {
-                driver_.update(BC_INVERTED_EINK_10_13C_WAVEFORM_AU4, gfxCanvas_.getBuffer(),
-                               adjustedVcom, BC_WAVEFORM_NONE, screen);
+                driverUpdate(BC_INVERTED_EINK_10_13C_WAVEFORM_AU4, adjustedVcom, BC_WAVEFORM_NONE,
+                             screen);
             } else {
-                driver_.update(BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, gfxCanvas_.getBuffer(),
-                               adjustedVcom, BC_WAVEFORM_NONE, screen);
+                driverUpdate(BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, adjustedVcom, BC_WAVEFORM_NONE,
+                             screen);
             }
         } else {
-            driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
             firstPartialTime_ = 0;
             numPartials_ = 0;
         }
@@ -245,55 +247,48 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
                 switch (altUpdateType) {
                 // right now these are the only two supported
                 case FAST:
-                    driver_.update(ERASE_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(), adjustedVcom,
-                                   BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, screen,
-                                   {altRect.origin.x, altRect.origin.x + altRect.size.width,
-                                    altRect.origin.y, altRect.origin.y + altRect.size.height});
+                    driverUpdate(ERASE_WAVEFORM_REGULAR, adjustedVcom,
+                                 BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, screen,
+                                 {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                                  altRect.origin.y, altRect.origin.y + altRect.size.height});
                     break;
                 case ERASE:
-                    driver_.update(ERASE_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(), adjustedVcom,
-                                   ERASE_WAVEFORM_REGULAR, screen,
-                                   {altRect.origin.x, altRect.origin.x + altRect.size.width,
-                                    altRect.origin.y, altRect.origin.y + altRect.size.height});
+                    driverUpdate(ERASE_WAVEFORM_REGULAR, adjustedVcom, ERASE_WAVEFORM_REGULAR,
+                                 screen,
+                                 {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                                  altRect.origin.y, altRect.origin.y + altRect.size.height});
                     break;
                 default:
                     log_e("UNSUPPORTED ALT UPDATE TYPE");
                     break;
                 }
             } else {
-                driver_.update(ERASE_WAVEFORM_REGULAR, gfxCanvas_.getBuffer(), adjustedVcom,
-                               BC_WAVEFORM_NONE, screen);
+                driverUpdate(ERASE_WAVEFORM_REGULAR, adjustedVcom, BC_WAVEFORM_NONE, screen);
             }
         } else {
-            driver_.update(ERASE_WAVEFORM_INVERTED, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(ERASE_WAVEFORM_INVERTED, adjustedVcom, BC_WAVEFORM_NONE, screen);
         }
         numPartials_++;
         break;
     case FAST_ORIGINAL_AU4:
         if (!fullRefreshNext_) {
             if (getInversion()) {
-                driver_.update(AU4_ORIGINAL, gfxCanvas_.getBuffer(), adjustedVcom - 2000,
-                               BC_WAVEFORM_NONE, screen);
+                driverUpdate(AU4_ORIGINAL, adjustedVcom - 2000, BC_WAVEFORM_NONE, screen);
             } else {
-                driver_.update(AU4_ORIGINAL, gfxCanvas_.getBuffer(), adjustedVcom + 2000,
-                               BC_WAVEFORM_NONE, screen);
+                driverUpdate(AU4_ORIGINAL, adjustedVcom + 2000, BC_WAVEFORM_NONE, screen);
             }
             au4Count_++;
         } else {
-            driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
             firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
     case ORIGINAL_PARTIAL:
         if (!fullRefreshNext_) {
-            driver_.update(PARTIAL_REFRESH_ORIGINAL, gfxCanvas_.getBuffer(), 0, BC_WAVEFORM_NONE,
-                           screen);
+            driverUpdate(PARTIAL_REFRESH_ORIGINAL, 0, BC_WAVEFORM_NONE, screen);
         } else {
-            driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), 0, BC_WAVEFORM_NONE,
-                           screen);
+            driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, 0, BC_WAVEFORM_NONE, screen);
             firstPartialTime_ = 0;
             numPartials_ = 0;
         }
@@ -301,15 +296,14 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
     case FAST_INDICATOR:
         if (!fullRefreshNext_) {
             if (getInversion()) {
-                driver_.update(BC_INVERTED_EINK_10_13C_WAVEFORM_AU4, gfxCanvas_.getBuffer(),
-                               adjustedVcom - 2000, BC_WAVEFORM_NONE, screen);
+                driverUpdate(BC_INVERTED_EINK_10_13C_WAVEFORM_AU4, adjustedVcom - 2000,
+                             BC_WAVEFORM_NONE, screen);
             } else {
-                driver_.update(BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, gfxCanvas_.getBuffer(),
-                               adjustedVcom + 2000, BC_WAVEFORM_NONE, screen);
+                driverUpdate(BC_REGULAR_EINK_10_13C_WAVEFORM_AU4, adjustedVcom + 2000,
+                             BC_WAVEFORM_NONE, screen);
             }
         } else {
-            driver_.update(FULL_BIG_ORIGINAL_WAVEFORM, gfxCanvas_.getBuffer(), adjustedVcom,
-                           BC_WAVEFORM_NONE, screen);
+            driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
             firstPartialTime_ = 0;
             numPartials_ = 0;
         }

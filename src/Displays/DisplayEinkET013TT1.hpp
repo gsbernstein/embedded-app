@@ -87,6 +87,10 @@ protected:
     // Send a frame buffer out the serial port.
     void sendBufferToSerial(const uint8_t *buffer, bool screenshot = false) const;
 
+    void driverUpdate(const EinkET013TT1Waveform &waveform, int32_t vcom,
+                      const EinkET013TT1Waveform &altWaveform, ScreenSide screen,
+                      EinkBox box = EinkBox::zero());
+
     GFXcanvas1 gfxCanvas_;
     EinkET013TT1 driver_;
     bool fullRefreshNext_ = false;
