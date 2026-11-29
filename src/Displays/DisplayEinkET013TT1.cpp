@@ -3,6 +3,7 @@
 #include "DisplayEinkET013TT1.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <freertos/task.h>
 #if !SIMULATOR
 #include <esp_heap_caps.h>
@@ -106,14 +107,57 @@ auto DisplayEinkET013TT1::frameBufferMemoryReport() const -> std::string {
         }
     };
     countBuffer(gfxCanvas_.getBuffer());
-    return StringFormat("DRAW_BUFFERS_INTERNAL,%zu;DRAW_BUFFERS_PSRAM,%zu", internal, external);
+    if (rightCanvas_) {
+        countBuffer(rightCanvas_->getBuffer());
+    }
+    return StringFormat("DRAW_BUFFERS_INTERNAL,%zu;DRAW_BUFFERS_PSRAM,%zu;STEREO_CANVAS,%d",
+                        internal, external, stereoEnabled());
 }
 #endif
 
 void DisplayEinkET013TT1::driverUpdate(const EinkET013TT1Waveform &waveform, int32_t vcom,
                                        const EinkET013TT1Waveform &altWaveform, ScreenSide screen,
                                        EinkBox box) {
-    driver_.update(waveform, gfxCanvas_.getBuffer(), vcom, altWaveform, screen, box);
+    driver_.update(waveform, gfxCanvas_.getBuffer(), vcom, altWaveform, screen, box,
+                   rightCanvas_.has_value() ? rightCanvas_->getBuffer() : nullptr);
+}
+
+void DisplayEinkET013TT1::clearFrameBuffer() {
+    gfxCanvas_.fillScreen(bg);
+    if (rightCanvas_.has_value()) {
+        rightCanvas_->fillScreen(bg);
+    }
+}
+
+auto DisplayEinkET013TT1::setStereoEnabled(bool enabled) -> bool {
+    if (enabled == stereoEnabled()) {
+        return enabled;
+    }
+    if (enabled) {
+        rightCanvas_.emplace(CONFIG_DISPLAY_WIDTH, CONFIG_DISPLAY_HEIGHT);
+        if (rightCanvas_->getBuffer() == nullptr) {
+            log_e("Not enough memory for a right eye frame buffer");
+            rightCanvas_.reset();
+            return false;
+        }
+        rightCanvas_->setRotation(gfxCanvas_.getRotation());
+        rightCanvas_->setTextWrap(false);
+        rightCanvas_->setTextColor(fg, bg);
+        assert(gfxCanvas_.getBuffer() != nullptr);
+        memcpy(rightCanvas_->getBuffer(), gfxCanvas_.getBuffer(),
+               CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT / 8);
+    } else {
+        setDrawEye(ScreenSide::Left);
+        rightCanvas_.reset();
+    }
+    log_i("Stereo %s", enabled ? "enabled" : "disabled");
+    return enabled;
+}
+
+void DisplayEinkET013TT1::setDrawEye(ScreenSide eye) {
+    drawCanvas_ = (eye == ScreenSide::Right && rightCanvas_.has_value()) ? &rightCanvas_.value()
+                                                                         : &gfxCanvas_;
+    gfxClass_ = drawCanvas_;
 }
 
 void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bool clearFrameBuffer,
@@ -312,7 +356,7 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
 
     // Clear buffer afterwards if argument not set to false.
     if (clearFrameBuffer) {
-        fillScreen(bg);
+        this->clearFrameBuffer();
     }
 
     fullRefreshNext_ = false;
@@ -326,9 +370,9 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
 
 void DisplayEinkET013TT1::drawFullscreenBitmapFromFile(RendererStream &stream) {
     // data is packed 1 bit binary
-    uint8_t *buffer = gfxCanvas_.getBuffer();
+    uint8_t *buffer = drawCanvas_->getBuffer();
     assert(buffer);
-    int size = gfxCanvas_.width() * gfxCanvas_.height() / 8;
+    int size = drawCanvas_->width() * drawCanvas_->height() / 8;
 
     if (stream.readBytes(buffer, size) != size) {
         log_e("failed to read pbm bytes");
