@@ -572,12 +572,17 @@ void EinkET013TT1::update(const EinkET013TT1Waveform &waveform, const uint8_t *b
         }
     });
 
-    // Wait for the update to finish
+    // Wait for the update to finish. Splitting scanlines between eyes can roughly double SPI
+    // transfer time, so double the wait budget when both eyes have distinct buffers.
     // NOLINTNEXTLINE(bugprone-integer-division) -- it's fine for this to be approximate
-    constexpr int maxWaitTimeMs = (MAX_FRAMES_PER_WAVEFORM / FRAMERATE_DEFAULT) * 1200;
+    int maxWaitTimeMs = (MAX_FRAMES_PER_WAVEFORM / FRAMERATE_DEFAULT) * 1200;
+    if (rightBuffer != buffer) {
+        maxWaitTimeMs *= 2;
+    }
     auto bits = xEventGroupWaitBits(group, 1, pdTRUE, pdTRUE, pdMS_TO_TICKS(maxWaitTimeMs));
     if (bits != 1) {
-        log_e("Timed out waiting for update to finish!");
+        log_e("Timed out waiting for update to finish! Waiting for worker completion.");
+        xEventGroupWaitBits(group, 1, pdTRUE, pdTRUE, portMAX_DELAY);
     }
 
     vEventGroupDelete(group);

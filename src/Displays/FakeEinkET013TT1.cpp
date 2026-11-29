@@ -127,12 +127,12 @@ void EinkET013TT1::update(const EinkET013TT1Waveform &waveform, const uint8_t *b
             // enough it doesn't matter?
             Delay(1000 / framerate_);
         }
+    }
 
-        // Move new buffers to be previous buffers
-        for (auto &eye : eyes) {
-            if ((screen & eye.side) != 0) {
-                memcpy(eye.previousBuffer, eye.newBuffer, BUFFER_SIZE);
-            }
+    // Move new buffers to be previous buffers
+    for (auto &eye : eyes) {
+        if ((screen & eye.side) != 0) {
+            memcpy(eye.previousBuffer, eye.newBuffer, BUFFER_SIZE);
         }
     }
 }
