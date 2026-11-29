@@ -93,7 +93,7 @@ void ExperimentalMenuScreen::render(DisplaySystem &display) {
     setFrame(defaultFrameRect());
     draw();
     if (firstLoad_) {
-        display.updateDisplay(DisplaySystem::UpdateType::FULL, false);
+        display.updateDisplay(DisplaySystem::UpdateType::PARTIAL, false);
         firstLoad_ = false;
     }
     menuView_.drawFastElements();

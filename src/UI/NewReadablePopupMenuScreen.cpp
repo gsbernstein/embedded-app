@@ -275,10 +275,9 @@ void NewReadablePopupMenuScreen::render(DisplaySystem &display) {
 
     if (refreshBackground) {
         firstLoad_ = false;
-        // A scoped full waveform grays the surrounding book on the physical panels.
-        display.updateDisplay(menuDepth_ != 0 ? DisplaySystem::UpdateType::FULL
-                                              : DisplaySystem::UpdateType::PARTIAL,
-                              menuDepth_ == 0);
+        // Use a whole-screen partial waveform for tab/page refreshes: scoped full waveforms
+        // gray the surrounding book on the physical panels, while whole-screen PARTIAL stays fast.
+        display.updateDisplay(DisplaySystem::UpdateType::PARTIAL, menuDepth_ == 0);
         // Redraw but this time without the text (since updateDisplay will clear the screen)
         if (menuDepth_ == 0) {
             display.drawForEachEye([this](ScreenSide eye) { drawForEye(eye); });
