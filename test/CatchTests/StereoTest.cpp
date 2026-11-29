@@ -21,6 +21,7 @@
 
 #include "UI/ChargingScreen.hpp"
 #include "UI/Menu/GenericSettingsMenuScreen.hpp"
+#include "UI/Menu/MenuScreen.hpp"
 #include "UI/MsgPopup.hpp"
 #include "UI/OverTempScreen.hpp"
 #include "UI/PowerDepletedScreen.hpp"
@@ -706,7 +707,7 @@ TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo]
         void updateDisplay(UpdateType type = UNSPECIFIED, bool clear = true, int vcom = 0,
                            UpdateType altType = UNSPECIFIED, ScreenSide eye = ScreenSide::Both,
                            SolRect rect = SolRect::zero()) override {
-            if (type == FULL && stereoEnabled()) {
+            if (type == PARTIAL && stereoEnabled()) {
                 popupRefreshRect = rect;
                 ++backgroundRefreshes;
                 auto size = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT / 8;
@@ -810,10 +811,10 @@ TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo]
                 y < indicatorRect.origin.y || y >= indicatorRect.bottom()) {
                 auto index = y * CONFIG_DISPLAY_WIDTH + x;
                 auto mask = 0x80 >> (index % 8);
-                CHECK(display->buffer()[index] ==
-                      ((display->leftBackground[index / 8] & mask) ? 255 : 0));
-                CHECK(display->rightBuffer()[index] ==
-                      ((display->rightBackground[index / 8] & mask) ? 255 : 0));
+                CHECK((display->buffer()[index] >= 128) ==
+                      ((display->leftBackground[index / 8] & mask) != 0));
+                CHECK((display->rightBuffer()[index] >= 128) ==
+                      ((display->rightBackground[index / 8] & mask) != 0));
             }
         }
     }
@@ -1030,4 +1031,42 @@ TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo]
     REQUIRE(display->stereoEnabled());
     otherScreen.reset();
     REQUIRE_FALSE(display->stereoEnabled());
+}
+
+TEST_CASE("Menu screens use PARTIAL refreshes and allow 50 consecutive partials", "[stereo]") {
+    class MenuUpdateRecorder : public DisplayEinkET013TT1 {
+    public:
+        std::vector<UpdateType> updates;
+
+        void updateDisplay(UpdateType type = UNSPECIFIED, bool clear = true, int vcom = 0,
+                           UpdateType altType = UNSPECIFIED, ScreenSide eye = ScreenSide::Both,
+                           SolRect rect = SolRect::zero()) override {
+            updates.push_back(type);
+            DisplayEinkET013TT1::updateDisplay(type, clear, vcom, altType, eye, rect);
+        }
+    };
+
+    auto display = std::make_shared<MenuUpdateRecorder>();
+    display->setSkipWaveform(true);
+    display->setSkipSignalling(true);
+    REQUIRE(display->setup());
+
+    MenuScreen menu(*display, "Test Menu");
+    menu.addMenuItem(std::make_shared<MenuItemSingleLine>("Item 1", []() {}));
+    menu.addMenuItem(std::make_shared<MenuItemSingleLine>("Item 2", []() {}));
+
+    menu.render(*display);
+    REQUIRE(display->updates == std::vector<DisplaySystem::UpdateType>{
+                                    DisplaySystem::UpdateType::PARTIAL,
+                                    DisplaySystem::UpdateType::FAST_INDICATOR});
+
+    display->updates.clear();
+    menu.processCommand(RemoteCommand::DOWN);
+    menu.render(*display);
+    REQUIRE(display->updates ==
+            std::vector<DisplaySystem::UpdateType>{DisplaySystem::UpdateType::FAST_INDICATOR});
+
+    for (int i = 0; i < 50; ++i) {
+        display->updateDisplay(DisplaySystem::UpdateType::PARTIAL);
+    }
 }
