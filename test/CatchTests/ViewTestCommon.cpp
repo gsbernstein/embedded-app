@@ -71,7 +71,7 @@ void OpenKindleBookForTest(bool lastBook) {
         auto screen =
             std::make_shared<KindleReadableScreen>(myDisplay, book, prefs, telemetry, fileSystem,
                                                    lightingController, localStore, &fontFace0);
-        screen->setBackCallback([&root]() { root.popScreen(); });
+        screen->setBackCallback([&root]() { root.popScreen(true, true); });
         root.pushScreen(screen, true);
         root.renderIfNeeded();
         screen->begin();
