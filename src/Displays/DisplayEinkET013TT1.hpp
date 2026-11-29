@@ -124,5 +124,4 @@ protected:
     bool fullRefreshNext_ = false;
     uint16_t au4Count_ = 0;
     uint16_t numPartials_ = 0;
-    unsigned long firstPartialTime_ = 0;
 };

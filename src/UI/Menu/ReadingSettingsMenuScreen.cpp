@@ -156,7 +156,7 @@ void ReadingSettingsMenuScreen::render(DisplaySystem &display) {
     if (firstLoad_ || !rendererView_.autoPilotMode()) {
         draw();
         if (firstLoad_) {
-            display.updateDisplay(DisplaySystem::UpdateType::FULL, false);
+            display.updateDisplay(DisplaySystem::UpdateType::PARTIAL, false);
             firstLoad_ = false;
         }
         menuView_.drawFastElements();
