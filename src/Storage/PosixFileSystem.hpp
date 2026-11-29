@@ -21,6 +21,7 @@ public:
         -> int override;
     auto createDir(const std::string &path, bool allowExists = true) -> bool override;
     auto remove(const std::string &path) -> bool override;
+    auto rename(const std::string &from, const std::string &to) -> bool override;
     virtual void close();
     void setPrefix(std::string prefix) { prefix_ = std::move(prefix); }
     auto getPrefix() -> std::string { return prefix_; };

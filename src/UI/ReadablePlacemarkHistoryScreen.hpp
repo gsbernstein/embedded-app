@@ -7,7 +7,7 @@
 
 #include "Misc/Telemetry.hpp"
 #include "Models/Readable.hpp"
-#include "Models/UserReadablePlacemarkHistory.hpp"
+#include "Storage/LocalStore.hpp"
 #include "Storage/PreferencesStore.hpp"
 #include "UI/Components/ArrowLabelView.hpp"
 #include "UI/Components/BoxView.hpp"
@@ -20,11 +20,11 @@
 
 class ReadablePlacemarkHistoryScreen : public Screen, public EinkView {
 public:
-    ReadablePlacemarkHistoryScreen(PreferencesStore &prefs, FileSystem &fileSystem,
+    ReadablePlacemarkHistoryScreen(PreferencesStore &prefs, LocalStore &localStore,
                                    std::shared_ptr<Readable> readable, Renderer &renderer,
                                    DisplaySystem &display, Telemetry &telemetry)
         : EinkView(display), prefs_(prefs), readable_(std::move(readable)), renderer_(renderer),
-          display_(display), telemetry_(telemetry), fileSystem_(fileSystem), menuView_(display),
+          display_(display), telemetry_(telemetry), localStore_(localStore), menuView_(display),
           backLabelView_(display, "Dismiss") {
         menuView_.padding = 1;
         menuView_.itemsPerPage = 11;
@@ -39,8 +39,8 @@ public:
 
     void processCommand(RemoteCommand command) override;
 
-    void loadMenuItems();
-    void setPlacemark(const std::shared_ptr<Place> &place);
+    auto loadMenuItems() -> bool;
+    auto setPlacemark(const std::shared_ptr<Place> &place) -> bool;
 
 protected:
     PreferencesStore &prefs_;
@@ -48,7 +48,7 @@ protected:
     Renderer &renderer_;
     DisplaySystem &display_;
     Telemetry &telemetry_;
-    FileSystem &fileSystem_;
+    LocalStore &localStore_;
     MenuView menuView_;
 
     ArrowLabelView backLabelView_;

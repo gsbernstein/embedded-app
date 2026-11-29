@@ -3,6 +3,7 @@
 #include <StringUtil/StringUtil.hpp>
 
 #include "Displays/TextInsets.hpp"
+#include "UI/RootUI.hpp"
 #include "sindarin-debug.h"
 
 void ReadableTableOfContentsScreen::moveSelection(int delta) {
@@ -57,8 +58,9 @@ void ReadableTableOfContentsScreen::processCommand(RemoteCommand command) {
         break;
     case RemoteCommand::ENTER:
     case RemoteCommand::RIGHT:
-        setPlacemark();
-        menuView_.executeSelectedItem();
+        if (setPlacemark()) {
+            menuView_.executeSelectedItem();
+        }
         break;
     case RemoteCommand::BACK:
     case RemoteCommand::LEFT:
@@ -86,13 +88,16 @@ void ReadableTableOfContentsScreen::loadMenuItems() {
     }
 }
 
-void ReadableTableOfContentsScreen::setPlacemark() {
+auto ReadableTableOfContentsScreen::setPlacemark() -> bool {
     auto epubFile =
         std::dynamic_pointer_cast<EPubFileRendererStream>(renderer_.getStream())->epubFile;
     auto chapter = epubFile->getToc()[menuView_.getSelectedIndex()];
-    if (renderer_.getStream()->isFor(DocType::EPUB)) {
-        readable_->place = std::make_shared<EPubPlace>(0, std::string(chapter.href));
+    auto destination = std::make_shared<EPubPlace>(0, std::string(chapter.href));
+    if (!localStore_.recordNavigationJump(readable_, renderer_.getCurrentPlace(), destination)) {
+        RootUI::getInstance().showTemporaryMessage("Unable to save navigation history.");
+        return false;
     }
+    readable_->place = destination;
     renderer_.setCurrentPlace(readable_->place);
     prefs_.readablePlace.set(readable_->shortenedUuid.c_str(), readable_->place->str());
     prefs_.readablePlaceChanged.set(readable_->shortenedUuid.c_str(), true);
@@ -100,6 +105,7 @@ void ReadableTableOfContentsScreen::setPlacemark() {
                             SolClock::getInstance().getEpochTime());
     telemetry_.logMetric(TelemetryField::METRIC_SET_PLACEMARK, readable_->shortenedUuid.c_str(),
                          readable_->telemetryPlacemarkMetrics());
+    return true;
 }
 
 void ReadableTableOfContentsScreen::setNearestChapterSelection(

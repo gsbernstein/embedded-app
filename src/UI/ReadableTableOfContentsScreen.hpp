@@ -7,6 +7,7 @@
 
 #include "Misc/Telemetry.hpp"
 #include "Models/Readable.hpp"
+#include "Storage/LocalStore.hpp"
 #include "Storage/PreferencesStore.hpp"
 #include "UI/Components/ArrowLabelView.hpp"
 #include "UI/Components/ArrowView.hpp"
@@ -21,9 +22,10 @@
 class ReadableTableOfContentsScreen : public Screen, public EinkView {
 public:
     ReadableTableOfContentsScreen(PreferencesStore &prefs, std::shared_ptr<Readable> readable,
-                                  Renderer &renderer, DisplaySystem &display, Telemetry &telemetry)
+                                  Renderer &renderer, DisplaySystem &display, Telemetry &telemetry,
+                                  LocalStore &localStore)
         : EinkView(display), prefs_(prefs), readable_(std::move(readable)), renderer_(renderer),
-          display_(display), telemetry_(telemetry), menuView_(display),
+          display_(display), telemetry_(telemetry), localStore_(localStore), menuView_(display),
           backLabelView_(display, "Dismiss") {
         menuView_.padding = 1;
         menuView_.itemsPerPage = 11;
@@ -40,7 +42,7 @@ public:
 
     void loadMenuItems();
 
-    void setPlacemark();
+    auto setPlacemark() -> bool;
     void setNearestChapterSelection(const std::shared_ptr<Place> &placeInFile);
 
 protected:
@@ -49,6 +51,7 @@ protected:
     Renderer &renderer_;
     DisplaySystem &display_;
     Telemetry &telemetry_;
+    LocalStore &localStore_;
     MenuView menuView_;
 
     ArrowLabelView backLabelView_;
