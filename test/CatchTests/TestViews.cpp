@@ -308,8 +308,6 @@ TEST_CASE("First few screens render correctly and handle remote commands") {
         WAIT_FOR_DRAW(display);
         WAIT_FOR_DRAW(display, false);
         ASSERT_VIEW_UNCHANGED(display, "PlacemarkHistory1");
-        SendRemoteCommand(DOWN);
-        WAIT_FOR_DRAW(display);
         SendRemoteCommand(ENTER);
         WAIT_FOR_DRAW(display, false);
         ASSERT_VIEW_UNCHANGED(display, "Dawn5");
@@ -484,8 +482,10 @@ TEST_CASE("Test some views independently") {
             auto [path, size] = LocalStore::readableFilePathForReading(fileSystem, readable);
             auto stream = fileSystem.newEPubRendererStream(path.c_str(), solDrm);
             renderer.setStream(stream);
-            auto screen = std::make_shared<ReadableTableOfContentsScreen>(prefs, readable, renderer,
-                                                                          *display, telemetry);
+            Battery battery(fileSystem, prefs, telemetry);
+            LocalStore localStore(fileSystem, prefs, battery, telemetry, solDrm);
+            auto screen = std::make_shared<ReadableTableOfContentsScreen>(
+                prefs, readable, renderer, *display, telemetry, localStore);
             screen->loadMenuItems();
 
             screen->render(*display);

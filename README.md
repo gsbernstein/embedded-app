@@ -2,6 +2,17 @@
 
 All the embedded code that runs on the glasses themselves.
 
+## Reading history
+
+For EPUB books and articles, History is local navigation history. Selecting a destination in
+Contents or History saves the page you are leaving at the top of History, including its exact
+chapter offset. Selecting the current location does not add an entry; normal page turns do not
+add entries either. Returning through History saves the departure page so you can jump back again.
+
+Entries are up to 50 unique locations, newest first, and persist across restarts without
+networking or pairing. History starts empty; previously synced server history is not imported or
+displayed. Sync does not replace local navigation history. Deleting a readable removes its history.
+
 ## Getting started (build with IDF.py)
 
 After cloning this repo from GitHub you'll need to pull the most recent submodules. You'll need to rerun this command periodically to get the latest changes whenever the submodules change.

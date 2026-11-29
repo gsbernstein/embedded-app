@@ -128,6 +128,13 @@ public:
     auto processReadablePlacemarkHistory(
         const std::shared_ptr<Readable> &readable,
         const SpiramVector<UserReadablePlacemarkHistory> &placemarkHistory) -> bool;
+    static constexpr size_t MAX_NAVIGATION_HISTORY_ENTRIES = 50;
+
+    auto loadNavigationHistory(const std::shared_ptr<Readable> &readable,
+                               SpiramVector<std::shared_ptr<EPubPlace>> &history) const -> bool;
+    auto recordNavigationJump(const std::shared_ptr<Readable> &readable,
+                              const std::shared_ptr<Place> &departure,
+                              const std::shared_ptr<Place> &destination) -> bool;
     void resetReadablesPlacemarkChanged(const ReadablesVector &readables);
     void resetReadablesArchivedChanged(const ReadablesVector &readables);
     void resetReadablesBookmarksChanged(const ReadablesVector &readables);

@@ -339,9 +339,11 @@ void SetupFileSystemMock(const std::string &directory) {
     log_i("Setting filesystem prefix to %s", path.c_str());
     fileSystem.setPrefix(path);
 
-    // Clear bookmarks & logs directories
+    // Clear local reading state and logs between tests.
     auto bookmarks = path + std::string("/bookmarks");
     std::filesystem::remove_all(bookmarks);
+    auto navigationHistory = path + std::string("/navigation_history");
+    std::filesystem::remove_all(navigationHistory);
     auto logs = path + std::string("/logs");
     std::filesystem::remove_all(logs);
 }

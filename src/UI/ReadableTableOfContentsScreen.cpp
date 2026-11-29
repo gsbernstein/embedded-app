@@ -90,9 +90,11 @@ void ReadableTableOfContentsScreen::setPlacemark() {
     auto epubFile =
         std::dynamic_pointer_cast<EPubFileRendererStream>(renderer_.getStream())->epubFile;
     auto chapter = epubFile->getToc()[menuView_.getSelectedIndex()];
-    if (renderer_.getStream()->isFor(DocType::EPUB)) {
-        readable_->place = std::make_shared<EPubPlace>(0, std::string(chapter.href));
+    auto destination = std::make_shared<EPubPlace>(0, std::string(chapter.href));
+    if (!localStore_.recordNavigationJump(readable_, renderer_.getCurrentPlace(), destination)) {
+        log_w("Failed to save navigation history for %s", readable_->uuid.c_str());
     }
+    readable_->place = destination;
     renderer_.setCurrentPlace(readable_->place);
     prefs_.readablePlace.set(readable_->shortenedUuid.c_str(), readable_->place->str());
     prefs_.readablePlaceChanged.set(readable_->shortenedUuid.c_str(), true);
