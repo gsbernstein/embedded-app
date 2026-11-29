@@ -51,11 +51,6 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
         back();
     };
 
-    auto onBookmarkToggle = [this]() {
-        inBookmark_ = !inBookmark_;
-        writeOutBookmarkUpdate();
-    };
-
     auto popupNavigationFactory = [this, onMainMenu]() -> MenuItemSharedPtrVector {
         auto menuItems = std::make_shared<MenuItemVector>();
 
@@ -202,18 +197,8 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
         return menuItems;
     };
 
-    auto popupContextFactory = [this, onBookmarkToggle]() -> MenuItemSharedPtrVector {
+    auto popupContextFactory = [this]() -> MenuItemSharedPtrVector {
         auto menuItems = std::make_shared<MenuItemVector>();
-
-        auto menuItem =
-            std::make_shared<MenuItemSingleLine>("Bookmark", [this, onBookmarkToggle]() {
-                onBookmarkToggle();
-                display_.clearDisplay();
-                this->setCurrentScreen(nullptr);
-                setNeedsRerender();
-            });
-
-        menuItems->emplace_back(menuItem);
 
         if (renderer_.getCurrentPlace()->isFor(DocType::EPUB)) {
             menuItems->emplace_back(std::make_shared<MenuItemSingleLine>("History", [this]() {
@@ -230,7 +215,7 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
             log_d("Not an EPub, so no history");
         }
 
-        menuItem = std::make_shared<MenuItemSingleLine>("Back to Text", [this]() {
+        auto menuItem = std::make_shared<MenuItemSingleLine>("Back to Text", [this]() {
             display_.clearDisplay();
             this->setCurrentScreen(nullptr);
             setNeedsRerender();
@@ -372,11 +357,33 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
         display, prefs, fileSystem, readable, lightingController, renderer_, telemetry_, localStore,
         stream_);
 
-    popupMenuScreen_->addTab("Popup", popupNavigationFactory, 8);
-
-    popupMenuScreen_->addTab("Context", popupContextFactory, 8);
+    popupMenuScreen_->addTab(
+        "Popup",
+        [popupNavigationFactory, popupContextFactory]() {
+        auto navigation = popupNavigationFactory();
+        auto context = popupContextFactory();
+        auto back = navigation->back();
+        navigation->pop_back();
+        auto insertAt = navigation->begin() + 2;
+        for (const auto &item : *context) {
+            if (item->id() == "History") {
+                insertAt = navigation->insert(insertAt, item) + 1;
+            }
+        }
+        for (const auto &item : *context) {
+            if (item->id() != "Back to Text" && item->id() != "History") {
+                navigation->push_back(item);
+            }
+        }
+        navigation->push_back(back);
+        return navigation;
+        },
+        8);
 
     popupMenuScreen_->addTab("Style", popupStyleFactory, 8);
+    popupMenuScreen_->addSystemTab(
+        [this](const std::shared_ptr<Screen> &screen) { setCurrentScreen(screen); },
+        [this]() { setCurrentScreen(nullptr); });
 
     popupMenuScreen_->populateMenuView();
 
@@ -407,6 +414,10 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
 }
 
 void ReadableScreen::setCurrentScreen(const std::shared_ptr<Screen> &screen) {
+    if (currentScreen_ == popupMenuScreen_ && screen != popupMenuScreen_) {
+        popupMenuScreen_->releaseStereo();
+        display_.clearFrameBuffer();
+    }
     if (currentScreen_) {
         currentScreen_->setFirstLoad();
     }
@@ -538,6 +549,7 @@ void ReadableScreen::turnPage() {
         // See the layout in popupNavigationFactory to ensure this is still the right setting.
         // Selects Delete/Archive.
         popupMenuScreen_->setTabWithName("Popup", 2);
+        popupMenuScreen_->setNeedsLayout();
     } else {
         readable_->placePrev = readable_->place;
         readable_->place = newPlace_;
@@ -553,15 +565,20 @@ auto ReadableScreen::checkAtEnd() -> bool { return renderer_.atEndOfFile(); }
 
 void ReadableScreen::render(DisplaySystem &display) {
 
-    // Rendering the popup is a special case. We first re-draw the text onto the background
-    // (since it would have been cleared at the end of the last updateDisplay), then we render
-    // the popup over it, then we draw that as a partial refresh. Then we only render the popup
-    // (no text) and update again as AU4. That causes the text to be slightly faded out, but the
-    // popup menu to be very clear. NOTE: We might consider in the future, not always clearing
-    // the display (`fillScreen(bg);`) after updateDisplay. Then we could simply draw over
-    // existing screen contents without rerendering it. But that would be a pretty global
-    // change, so we'll leave it for now.
-    bool renderPopupBackground = currentScreen_ == popupMenuScreen_ && renderPopup_;
+    if (currentScreen_ == popupMenuScreen_ && popupMenuScreen_ && firstLoad_) {
+        popupMenuScreen_->setFirstLoad();
+    }
+    // Restore the book before composing the popup, without advancing reading state.
+    bool renderPopupBackground = currentScreen_ == popupMenuScreen_ && popupMenuScreen_ &&
+                                 (renderPopup_ || popupMenuScreen_->needsBackgroundRefresh());
+    if (renderPopupBackground) {
+        if (popupBackgroundSkippedLines_ != speedLinesToSkip_) {
+            display.clearDisplay();
+        }
+        popupBackgroundSkippedLines_ = speedLinesToSkip_;
+        popupMenuScreen_->releaseStereo();
+        display.clearFrameBuffer();
+    }
 
     if (currentScreen_ && !renderPopupBackground) {
         currentScreen_->render(display);
@@ -583,9 +600,12 @@ void ReadableScreen::render(DisplaySystem &display) {
 
     setFrame(defaultFrameRect());
 
-    prefs_.lastReadableId.set(readable_->uuid.c_str());
-    telemetry_.logMetric(TelemetryField::METRIC_READABLE_PLACE, readable_->shortenedUuid.c_str(),
-                         readable_->telemetryPlacemarkMetrics());
+    if (!renderPopupBackground) {
+        prefs_.lastReadableId.set(readable_->uuid.c_str());
+        telemetry_.logMetric(TelemetryField::METRIC_READABLE_PLACE,
+                             readable_->shortenedUuid.c_str(),
+                             readable_->telemetryPlacemarkMetrics());
+    }
 
     bool emcMode = prefs_.emcMode.get().value_or(false);
 
@@ -628,7 +648,10 @@ void ReadableScreen::render(DisplaySystem &display) {
 
     uint8_t darkPicturePercent = 0;
 
-    if (pageSpeed_ == 0) {
+    if (renderPopupBackground) {
+        std::tie(newPlace_, darkPicturePercent) =
+            renderer_.renderPage(readable_->place, speedLinesToSkip_, false, false);
+    } else if (pageSpeed_ == 0) {
         // Regular Reading
         bool retrieveMenuParameters = true;
         do {
@@ -743,7 +766,7 @@ void ReadableScreen::render(DisplaySystem &display) {
         }
     }
 
-    if (pageSpeed_ != 0) {
+    if (pageSpeed_ != 0 && !renderPopupBackground) {
         // Must stop the timer because ChangePeriod starts it.
         xTimerStop(DisplaySystem::animationTimer, 0);
         if (!autoPilotPause_) {
@@ -751,7 +774,7 @@ void ReadableScreen::render(DisplaySystem &display) {
         }
     }
 
-    if (emcMode) {
+    if (emcMode && !renderPopupBackground) {
         // Must stop the timer because ChangePeriod starts it.
         xTimerStop(DisplaySystem::animationTimer, 0);
         // Change page every 30 seconds
