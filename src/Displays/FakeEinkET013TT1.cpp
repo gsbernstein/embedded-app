@@ -125,7 +125,9 @@ void EinkET013TT1::update(const EinkET013TT1Waveform &waveform, const uint8_t *b
 
             // This doesn't account for processing time above, but probably real CPUs are fast
             // enough it doesn't matter?
-            Delay(1000 / framerate_);
+            if (!skipSignalling_) {
+                Delay(1000 / framerate_);
+            }
         }
     }
 
