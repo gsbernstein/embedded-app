@@ -24,7 +24,7 @@ FontData mainFont = FontData(SOLSANS_75_IBMF, SOLSANS_75_IBMF_LEN);
 // If more faces are to be added, the MAX_FACE_COUNT definition in IBMFDefs.hpp must be adjusted
 // accordingly.
 
-Font fontFace0 = Font(mainFont, 0);
+Font fontFace0 = Font(mainFont, 0, true);
 Font fontFace1 = Font(mainFont, 1, true);
 Font fontFace2 = Font(mainFont, 2);
 
