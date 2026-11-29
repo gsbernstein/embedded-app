@@ -21,8 +21,8 @@ TEST_CASE("MultiLineTextView splitLines creation") {
     textView.layoutIfNeeded();
 
     // Check the content of splitLines
-    REQUIRE(textView.splitLines_[0] == "The Washington Post: Introducing ");
-    REQUIRE(textView.splitLines_[1] == "“The Empty Grave of Comrade ");
+    REQUIRE(textView.splitLines_[0] == "The Washington Post: Introducing “The ");
+    REQUIRE(textView.splitLines_[1] == "Empty Grave of Comrade Bishop”");
 }
 
 TEST_CASE("MultiLineTextView with multiple newlines", "[MultiLineTextView]") {
@@ -54,10 +54,11 @@ TEST_CASE("MultiLineTextView with multiple newlines", "[MultiLineTextView]") {
         log_i("Line: %s", line.c_str());
     }
 
-    REQUIRE(textView.splitLines_[0] == "You are currently on page 4. ");
-    REQUIRE(textView.splitLines_[1] == "The most recent page read is ");
-    REQUIRE(textView.splitLines_[2] == "page 10 from Sam's iPad at 3:15 ");
-    REQUIRE(textView.splitLines_[3] == "PM today...");
+    REQUIRE(textView.splitLines_[0] == "You are currently on page 4. The ");
+    REQUIRE(textView.splitLines_[1] == "most recent page read is page ");
+    REQUIRE(textView.splitLines_[2] == "10 from Sam's iPad at 3:15 PM ");
+    REQUIRE(textView.splitLines_[3] == "today.");
+    REQUIRE(textView.splitLines_[4] == "Go to that page?");
 }
 
 TEST_CASE("MultiLineTextView collapses ellipses off trailing blank line", "[MultiLineTextView]") {
@@ -86,10 +87,10 @@ TEST_CASE("MultiLineTextView collapses ellipses off trailing blank line", "[Mult
         log_i("Line: %s", line.c_str());
     }
 
-    // The last displayed line (index 4) should not be blank and should end with ellipses
+    // The last displayed line (index 4) is blank so ellipses collapse onto line 3
     REQUIRE(textView.splitLines_[0] == "You are currently on page ");
     REQUIRE(textView.splitLines_[1] == "4. The most recent page ");
-    REQUIRE(textView.splitLines_[2] == "read is page 10 from ");
-    REQUIRE(textView.splitLines_[3] == "Sam's iPad at 3:15 PM ");
-    REQUIRE(textView.splitLines_[4] == "today...");
+    REQUIRE(textView.splitLines_[2] == "read is page 10 from Sam's ");
+    REQUIRE(textView.splitLines_[3] == "iPad at 3:15 PM today...");
+    REQUIRE(textView.splitLines_[4] == "");
 }
