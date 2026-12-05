@@ -6,12 +6,8 @@ on:
       - "release/v*"
   workflow_dispatch:
     inputs:
-      version:
-        description: "Semantic version to publish (e.g. 1.6.1). Required unless triggered by a release/v* tag."
-        required: false
-        type: string
       release_notes:
-        description: "Release notes shown on the glasses before installing (defaults to tag message or commit subject)."
+        description: "Release notes for latest.json (defaults to latest commit subject)."
         required: false
         type: string
       target:
@@ -38,40 +34,6 @@ jobs:
           fetch-depth: 0
           submodules: "recursive"
 
-      - name: Determine version and target
-        id: meta
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_TARGET: ${{ inputs.target }}
-          INPUT_NOTES: ${{ inputs.release_notes }}
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/release/v* ]]; then
-            RAW_VERSION="${GITHUB_REF#refs/tags/release/v}"
-          else
-            RAW_VERSION="${INPUT_VERSION}"
-          fi
-          RAW_VERSION="${RAW_VERSION#release/v}"
-          RAW_VERSION="${RAW_VERSION#v}"
-
-          if [[ -z "${RAW_VERSION}" ]]; then
-            echo "::error::Version is required (trigger via release/vX.Y.Z tag or pass version input)."
-            exit 1
-          fi
-
-          if ! [[ "${RAW_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version '${RAW_VERSION}' must match semantic version X.Y.Z."
-            exit 1
-          fi
-
-          TARGET="${INPUT_TARGET:-glasses-release}"
-          echo "version=${RAW_VERSION}" >> "${GITHUB_OUTPUT}"
-          echo "target=${TARGET}" >> "${GITHUB_OUTPUT}"
-          {
-            echo "release_notes<<EOF"
-            printf '%s\n' "${INPUT_NOTES}"
-            echo "EOF"
-          } >> "${GITHUB_OUTPUT}"
-
       - name: Build firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -80,11 +42,11 @@ jobs:
           path: .
           command: |
             set -o pipefail
-            TARGET="${{ steps.meta.outputs.target }}" PROJECT_VER="release/v${{ steps.meta.outputs.version }}" make build | tee build-log.txt
+            TARGET="${{ inputs.target || 'glasses-release' }}" make build | tee build-log.txt
 
       - name: Bundle build artifacts
         run: |
-          TARGET="${{ steps.meta.outputs.target }}"
+          TARGET="${{ inputs.target || 'glasses-release' }}"
           mkdir -p artifact
           echo "esptool.py -b 460800 --before default_reset --after hard_reset --chip esp32s3 write_flash --flash_mode dio --flash_size 64MB --flash_freq 80m 0x0 bootloader.bin 0x8000 partition-table.bin 0xe000 ota_data_initial.bin 0x10000 embedded-app.bin" > artifact/flash.sh
           cp "build-${TARGET}/embedded-app.bin" artifact/
@@ -96,21 +58,19 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: embedded-app-${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.target }}
+          name: embedded-app-${{ github.sha }}-${{ inputs.target || 'glasses-release' }}
           path: artifact
 
       - name: Publish firmware to GitHub Pages
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
-          TARGET: ${{ steps.meta.outputs.target }}
-          RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
+          TARGET: ${{ inputs.target || 'glasses-release' }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           ARGS=(
             --bin "build-${TARGET}/embedded-app.bin"
-            --version "${VERSION}"
             --remote origin
             --push
           )

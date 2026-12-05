@@ -2,50 +2,62 @@
 """Publish an ESP32 firmware binary and latest.json manifest to GitHub Pages."""
 
 import argparse
+from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional
 
 ESP_APP_DESC_MAGIC = 0xABCD5432
 ESP_APP_DESC_OFFSET = 0x20
 ESP_APP_DESC_VERSION_OFFSET = 0x30
 ESP_APP_DESC_VERSION_SIZE = 32
+ESP_APP_DESC_TIME_OFFSET = 0x70
+ESP_APP_DESC_TIME_SIZE = 16
+ESP_APP_DESC_DATE_OFFSET = 0x80
+ESP_APP_DESC_DATE_SIZE = 16
+ESP_APP_DESC_SHA256_OFFSET = 0xB0
+ESP_APP_DESC_SHA256_SIZE = 32
 DEFAULT_BASE_URL = "https://gsbernstein.github.io/embedded-app"
-SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 
-def normalize_version(raw: str) -> str:
-    """Normalize versions like 'release/v1.6.1' or 'v1.6.1' to '1.6.1' and validate semver."""
-    version = raw.strip()
-    if version.startswith("release/v"):
-        version = version[len("release/v") :]
-    elif version.startswith("v"):
-        version = version[1:]
-
-    if not SEMVER_RE.match(version):
-        raise ValueError(f"Version '{raw}' is not valid semantic version X.Y.Z")
-    return version
+@dataclass(frozen=True)
+class AppMetadata:
+    version: str
+    compile_time: str
+    app_sha256: str
 
 
-def semver_tuple(version: str) -> Tuple[int, int, int]:
-    match = SEMVER_RE.match(version)
-    if not match:
-        raise ValueError(f"Invalid semantic version: {version}")
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+def decode_c_str(raw: bytes) -> str:
+    return raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
 
 
-def extract_embedded_version(bin_path: Path) -> Tuple[str, Optional[str]]:
-    """Read raw esp_app_desc_t.version and extracted semver from an ESP32 .bin image."""
+def parse_compile_time_iso(date_str: str, time_str: str) -> str:
+    """Parse C __DATE__ ('Dec  5 2026') or ISO date ('2026-12-05') + time ('HH:MM:SS')."""
+    normalized_date = " ".join(date_str.strip().split())
+    normalized_time = time_str.strip()
+    for fmt in ("%b %d %Y %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            dt = datetime.strptime(f"{normalized_date} {normalized_time}", fmt)
+            return dt.strftime("%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            continue
+    raise ValueError(f"Unrecognized esp_app_desc_t compile date/time: '{date_str}' '{time_str}'")
+
+
+def extract_app_metadata(bin_path: Path, repo_root: Path) -> AppMetadata:
+    """Extract version, ISO compile_time, and app_elf_sha256 from an ESP32 .bin image."""
     data = bin_path.read_bytes()
-    if len(data) < ESP_APP_DESC_VERSION_OFFSET + ESP_APP_DESC_VERSION_SIZE:
+    min_size = ESP_APP_DESC_SHA256_OFFSET + ESP_APP_DESC_SHA256_SIZE
+    if len(data) < min_size:
         raise ValueError(f"Binary {bin_path} is too small ({len(data)} bytes) to contain esp_app_desc_t")
 
     (magic,) = struct.unpack_from("<I", data, ESP_APP_DESC_OFFSET)
@@ -55,25 +67,34 @@ def extract_embedded_version(bin_path: Path) -> Tuple[str, Optional[str]]:
             f"(got 0x{magic:08x})"
         )
 
-    raw_bytes = data[
-        ESP_APP_DESC_VERSION_OFFSET : ESP_APP_DESC_VERSION_OFFSET + ESP_APP_DESC_VERSION_SIZE
-    ]
-    raw_version = raw_bytes.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
+    raw_version = decode_c_str(
+        data[ESP_APP_DESC_VERSION_OFFSET : ESP_APP_DESC_VERSION_OFFSET + ESP_APP_DESC_VERSION_SIZE]
+    )
+    if not raw_version:
+        proc = run_cmd(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=repo_root,
+            capture=True,
+            check=False,
+        )
+        raw_version = proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else "dev"
 
-    # Mirror src/Version.cpp ExtractVersion()
-    extracted: Optional[str] = None
-    if "release/v" in raw_version:
-        after = raw_version.split("release/v", 1)[1]
-        candidate = after.split("-", 1)[0]
-        if SEMVER_RE.match(candidate):
-            extracted = candidate
-    else:
-        candidate = raw_version[1:] if raw_version.startswith("v") else raw_version
-        candidate = candidate.split("-", 1)[0]
-        if SEMVER_RE.match(candidate):
-            extracted = candidate
+    raw_time = decode_c_str(
+        data[ESP_APP_DESC_TIME_OFFSET : ESP_APP_DESC_TIME_OFFSET + ESP_APP_DESC_TIME_SIZE]
+    )
+    raw_date = decode_c_str(
+        data[ESP_APP_DESC_DATE_OFFSET : ESP_APP_DESC_DATE_OFFSET + ESP_APP_DESC_DATE_SIZE]
+    )
+    compile_time = parse_compile_time_iso(raw_date, raw_time)
 
-    return raw_version, extracted
+    sha_bytes = data[ESP_APP_DESC_SHA256_OFFSET : ESP_APP_DESC_SHA256_OFFSET + ESP_APP_DESC_SHA256_SIZE]
+    app_sha256 = sha_bytes.hex()
+
+    return AppMetadata(
+        version=raw_version,
+        compile_time=compile_time,
+        app_sha256=app_sha256,
+    )
 
 
 def run_cmd(
@@ -91,46 +112,37 @@ def run_cmd(
     )
 
 
-def detect_remote(repo_root: Path, requested: Optional[str]) -> str:
+def detect_remote(repo_root: Path, requested: Optional[str]) -> Optional[str]:
     if requested:
         return requested
-    remotes_proc = run_cmd(["git", "remote"], cwd=repo_root, capture=True)
+    remotes_proc = run_cmd(["git", "remote"], cwd=repo_root, capture=True, check=False)
+    if remotes_proc.returncode != 0:
+        return None
     remotes = [line.strip() for line in remotes_proc.stdout.splitlines() if line.strip()]
     if "gsbernstein" in remotes:
         return "gsbernstein"
     if "origin" in remotes:
         return "origin"
-    if remotes:
-        return remotes[0]
-    raise RuntimeError("No git remotes configured")
+    return remotes[0] if remotes else None
 
 
-def derive_base_url(repo_root: Path, remote: str, requested: Optional[str]) -> str:
+def derive_base_url(repo_root: Path, remote: Optional[str], requested: Optional[str]) -> str:
     if requested:
         return requested.rstrip("/")
 
-    proc = run_cmd(["git", "remote", "get-url", remote], cwd=repo_root, capture=True, check=False)
-    if proc.returncode == 0:
-        url = proc.stdout.strip()
-        match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", url)
-        if match:
-            owner, repo = match.group(1), match.group(2)
-            return f"https://{owner}.github.io/{repo}"
+    if remote:
+        proc = run_cmd(["git", "remote", "get-url", remote], cwd=repo_root, capture=True, check=False)
+        if proc.returncode == 0:
+            url = proc.stdout.strip()
+            match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", url)
+            if match:
+                owner, repo = match.group(1), match.group(2)
+                return f"https://{owner}.github.io/{repo}"
 
     return DEFAULT_BASE_URL
 
 
-def default_release_notes(repo_root: Path, version: str) -> str:
-    tag_name = f"release/v{version}"
-    tag_proc = run_cmd(
-        ["git", "tag", "-n99", "--format=%(contents)", tag_name],
-        cwd=repo_root,
-        capture=True,
-        check=False,
-    )
-    if tag_proc.returncode == 0 and tag_proc.stdout.strip():
-        return tag_proc.stdout.strip()
-
+def default_release_notes(repo_root: Path) -> str:
     log_proc = run_cmd(
         ["git", "log", "-1", "--pretty=%s"],
         cwd=repo_root,
@@ -140,7 +152,7 @@ def default_release_notes(repo_root: Path, version: str) -> str:
     if log_proc.returncode == 0 and log_proc.stdout.strip():
         return log_proc.stdout.strip()
 
-    return f"Firmware release {version}"
+    return "Firmware update"
 
 
 def compute_md5(path: Path) -> str:
@@ -151,36 +163,10 @@ def compute_md5(path: Path) -> str:
     return digest.hexdigest()
 
 
-def prune_old_versions(firmware_dir: Path, keep: int, current_version: str) -> list[str]:
-    if keep <= 0 or not firmware_dir.exists():
-        return []
-
-    versioned: list[Tuple[Tuple[int, int, int], str, Path]] = []
-    for entry in firmware_dir.iterdir():
-        if not entry.is_dir() or not entry.name.startswith("v"):
-            continue
-        ver_str = entry.name[1:]
-        if not SEMVER_RE.match(ver_str):
-            continue
-        versioned.append((semver_tuple(ver_str), ver_str, entry))
-
-    versioned.sort(key=lambda item: item[0], reverse=True)
-    removed: list[str] = []
-    kept_count = 0
-    for _, ver_str, entry in versioned:
-        if ver_str == current_version or kept_count < keep:
-            kept_count += 1
-            continue
-        shutil.rmtree(entry)
-        removed.append(ver_str)
-    return removed
-
-
-def build_firmware(repo_root: Path, target: str, version: str) -> None:
+def build_firmware(repo_root: Path, target: str) -> None:
     env = os.environ.copy()
     env["TARGET"] = target
-    env["PROJECT_VER"] = f"release/v{version}"
-    print(f"Building firmware TARGET={target} PROJECT_VER=release/v{version}...")
+    print(f"Building firmware TARGET={target}...")
     subprocess.run(["make", "build"], cwd=str(repo_root), env=env, check=True)
 
 
@@ -189,9 +175,8 @@ def publish_to_branch(
     remote: str,
     branch: str,
     bin_path: Path,
-    version: str,
+    metadata: AppMetadata,
     manifest_json: str,
-    keep: int,
 ) -> None:
     ls_proc = run_cmd(
         ["git", "ls-remote", "--heads", remote, branch],
@@ -222,15 +207,10 @@ def publish_to_branch(
             (worktree_dir / ".nojekyll").touch()
 
             firmware_dir = worktree_dir / "firmware"
-            version_dir = firmware_dir / f"v{version}"
-            version_dir.mkdir(parents=True, exist_ok=True)
+            firmware_dir.mkdir(parents=True, exist_ok=True)
 
-            shutil.copy2(bin_path, version_dir / "embedded-app.bin")
+            shutil.copy2(bin_path, firmware_dir / "latest.bin")
             (firmware_dir / "latest.json").write_text(manifest_json, encoding="utf-8")
-
-            pruned = prune_old_versions(firmware_dir, keep, version)
-            if pruned:
-                print(f"Pruned old firmware versions: {', '.join(pruned)}")
 
             run_cmd(["git", "add", "-A"], cwd=worktree_dir)
             status_proc = run_cmd(["git", "status", "--porcelain"], cwd=worktree_dir, capture=True)
@@ -239,7 +219,12 @@ def publish_to_branch(
                 return
 
             run_cmd(
-                ["git", "commit", "-m", f"Publish firmware v{version}"],
+                [
+                    "git",
+                    "commit",
+                    "-m",
+                    f"Publish firmware {metadata.compile_time} ({metadata.app_sha256[:12]})",
+                ],
                 cwd=worktree_dir,
             )
             print(f"Pushing to {remote} {branch}...")
@@ -263,11 +248,7 @@ def publish_to_branch(
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Build/package an ESP32 firmware binary and publish it to GitHub Pages."
-    )
-    parser.add_argument(
-        "--version",
-        help="Semantic version X.Y.Z (accepts vX.Y.Z or release/vX.Y.Z). Required with --build.",
+        description="Build/package an ESP32 firmware binary and publish latest.bin + latest.json to GitHub Pages."
     )
     parser.add_argument(
         "--bin",
@@ -276,7 +257,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--build",
         action="store_true",
-        help="Run 'TARGET=<target> PROJECT_VER=release/v<version> make build' before publishing.",
+        help="Run 'TARGET=<target> make build' before publishing.",
     )
     parser.add_argument(
         "--target",
@@ -286,7 +267,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--release-notes",
         default=None,
-        help="Release notes string for latest.json (defaults to tag message or latest commit subject).",
+        help="Release notes string for latest.json (defaults to latest commit subject).",
     )
     parser.add_argument(
         "--base-url",
@@ -303,12 +284,6 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default="gh-pages",
         help="Branch to publish firmware artifacts to (default: gh-pages).",
     )
-    parser.add_argument(
-        "--keep",
-        type=int,
-        default=5,
-        help="Maximum number of historical version directories to retain (default: 5).",
-    )
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--push",
@@ -320,11 +295,6 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Validate binary and print the generated manifest without modifying git (default).",
     )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Allow publishing even if the binary's embedded esp_app_desc_t version mismatches --version.",
-    )
     return parser.parse_args(argv)
 
 
@@ -332,21 +302,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
 
-    if args.build and not args.version:
-        print("Error: --version is required when --build is set.", file=sys.stderr)
-        return 2
-
-    requested_version: Optional[str] = None
-    if args.version:
-        try:
-            requested_version = normalize_version(args.version)
-        except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 2
-
     if args.build:
-        assert requested_version is not None
-        build_firmware(repo_root, args.target, requested_version)
+        build_firmware(repo_root, args.target)
 
     bin_path = Path(args.bin) if args.bin else repo_root / f"build-{args.target}" / "embedded-app.bin"
     if not bin_path.is_absolute():
@@ -357,54 +314,27 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
     try:
-        raw_embedded, embedded_semver = extract_embedded_version(bin_path)
+        metadata = extract_app_metadata(bin_path, repo_root)
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    if requested_version is None:
-        if embedded_semver is None:
-            print(
-                f"Error: Could not extract semantic version from binary header ('{raw_embedded}'); "
-                "pass --version explicitly.",
-                file=sys.stderr,
-            )
-            return 1
-        version = embedded_semver
-    else:
-        version = requested_version
-        if embedded_semver != version and not args.force:
-            print(
-                f"Error: Embedded binary version '{raw_embedded}' (parsed as '{embedded_semver}') "
-                f"does not match requested version '{version}'.\n"
-                f"Rebuild with PROJECT_VER=release/v{version} to prevent an infinite OTA update loop, "
-                "or pass --force to override.",
-                file=sys.stderr,
-            )
-            return 1
-
-    if "-" in raw_embedded and not args.force:
-        print(
-            f"Warning: Embedded binary version '{raw_embedded}' contains a git suffix; "
-            "SemanticVersionString() truncates at '-', which is fine if the prefix matches "
-            f"'{version}'.",
-            file=sys.stderr,
-        )
-
     remote = detect_remote(repo_root, args.remote)
     base_url = derive_base_url(repo_root, remote, args.base_url)
     release_notes = (
-        args.release_notes if args.release_notes is not None else default_release_notes(repo_root, version)
+        args.release_notes if args.release_notes is not None else default_release_notes(repo_root)
     )
 
     file_size = bin_path.stat().st_size
     md5_hash = compute_md5(bin_path)
-    artifact_url = f"{base_url}/firmware/v{version}/embedded-app.bin"
+    artifact_url = f"{base_url}/firmware/latest.bin"
     manifest_url = f"{base_url}/firmware/latest.json"
 
     manifest = {
         "latest_glasses_firmware": {
-            "version": version,
+            "version": metadata.version,
+            "app_sha256": metadata.app_sha256,
+            "compile_time": metadata.compile_time,
             "url": artifact_url,
             "file_size": file_size,
             "md5_hash": md5_hash,
@@ -413,13 +343,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     }
     manifest_json = json.dumps(manifest, indent=2) + "\n"
 
-    print(f"Binary:           {bin_path}")
-    print(f"Embedded version: {raw_embedded} (semver: {embedded_semver})")
-    print(f"Publish version:  {version}")
-    print(f"File size:        {file_size} bytes")
-    print(f"MD5:              {md5_hash}")
-    print(f"Manifest URL:     {manifest_url}")
-    print(f"Artifact URL:     {artifact_url}")
+    print(f"Binary:       {bin_path}")
+    print(f"Version:      {metadata.version}")
+    print(f"App SHA256:   {metadata.app_sha256}")
+    print(f"Compile time: {metadata.compile_time}")
+    print(f"File size:    {file_size} bytes")
+    print(f"MD5:          {md5_hash}")
+    print(f"Manifest URL: {manifest_url}")
+    print(f"Artifact URL: {artifact_url}")
     print("\nGenerated latest.json:")
     print(manifest_json, end="")
 
@@ -427,16 +358,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("\nDry run only (pass --push to commit and push to GitHub Pages).")
         return 0
 
+    if not remote:
+        print("Error: No git remote configured to push to.", file=sys.stderr)
+        return 1
+
     publish_to_branch(
         repo_root=repo_root,
         remote=remote,
         branch=args.branch,
         bin_path=bin_path,
-        version=version,
+        metadata=metadata,
         manifest_json=manifest_json,
-        keep=args.keep,
     )
-    print(f"\nPublished firmware v{version} to {remote}/{args.branch}.")
+    print(f"\nPublished latest firmware ({metadata.compile_time}) to {remote}/{args.branch}.")
     return 0
 
 

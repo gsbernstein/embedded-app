@@ -44,7 +44,7 @@ else
 endif
 
 # Set build profile
-IDF_PROFILE = -B build-$(TARGET) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" $(if $(PROJECT_VER),-DPROJECT_VER="$(PROJECT_VER)")
+IDF_PROFILE = -B build-$(TARGET) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)"
 
 # Optional variables for the Simulator builds
 CMAKE_SIM_DISPLAY_OPTIONS := $(if $(DISPLAY_WIDTH),-DDISPLAY_WIDTH=$(DISPLAY_WIDTH)) $(if $(DISPLAY_HEIGHT),-DDISPLAY_HEIGHT=$(DISPLAY_HEIGHT)) $(if $(DISPLAY_SCALE),-DDISPLAY_SCALE=$(DISPLAY_SCALE)) $(if $(SIM_LAYOUT_DEBUG),-DSIM_LAYOUT_DEBUG=$(SIM_LAYOUT_DEBUG)) $(if $(DISPLAY_TYPE),-DDISPLAY_TYPE=$(DISPLAY_TYPE)) $(if $(TTF_SCREEN_RES_PER_INCH),-DCONFIG_TINYFONT_DISPLAY_DPI=$(TTF_SCREEN_RES_PER_INCH))
@@ -264,13 +264,8 @@ PUBLISH_TARGET ?= $(if $(filter file default,$(origin TARGET)),glasses-release,$
 
 .PHONY: publish-firmware
 publish-firmware:
-	@if [[ -z "$(VERSION)" ]]; then \
-		echo "Usage: make publish-firmware VERSION=1.6.1 [RELEASE_NOTES='...'] [DRY_RUN=1] [TARGET=glasses-release]" >&2 ; \
-		exit 1 ; \
-	fi
 	python3 scripts/publish_firmware.py \
 		--build \
 		--target "$(PUBLISH_TARGET)" \
-		--version "$(VERSION)" \
 		$(if $(RELEASE_NOTES),--release-notes "$(RELEASE_NOTES)") \
 		$(if $(filter 1 true yes,$(DRY_RUN)),--dry-run,--push)
