@@ -33,3 +33,7 @@ auto AppElfSha256String() -> std::string;
 auto ParseCompileTimeIso(const char *dateStr, const char *timeStr) -> std::string;
 
 auto AppCompileTimeString() -> std::string;
+
+auto FormatCompileTimeLocal(const char *dateStr, const char *timeStr) -> std::string;
+
+auto AppCompileTimeLocalString() -> std::string;

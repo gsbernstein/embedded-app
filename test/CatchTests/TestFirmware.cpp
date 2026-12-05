@@ -1,6 +1,8 @@
 #include <ArduinoJson.h>
 #include <catch_amalgamated.hpp>
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
 
 #include "Communications/SindarinAPI.hpp"
 #include "Misc/SemVer.hpp"
@@ -23,6 +25,26 @@ TEST_CASE("Version parses compile timestamps and formats app sha256", "[firmware
     std::string hex = FormatAppSha256(sha);
     REQUIRE(hex.size() == 64);
     REQUIRE(hex == "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+}
+
+TEST_CASE("Version formats UTC compile timestamps in local timezone", "[firmware]") {
+    const char *prevTz = std::getenv("TZ");
+    std::string savedTz = prevTz != nullptr ? prevTz : "";
+    bool hadTz = prevTz != nullptr;
+
+    setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
+    tzset();
+
+    REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "21:18:33") == "2026-12-05 13:18:33");
+    REQUIRE(FormatCompileTimeLocal("Jul  4 2026", "21:18:33") == "2026-07-04 14:18:33");
+    REQUIRE(FormatCompileTimeLocal("invalid", "21:18:33").empty());
+
+    if (hadTz) {
+        setenv("TZ", savedTz.c_str(), 1);
+    } else {
+        unsetenv("TZ");
+    }
+    tzset();
 }
 
 TEST_CASE("FirmwareResponse parses published latest.json manifest and round-trips", "[firmware]") {
