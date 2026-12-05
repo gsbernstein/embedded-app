@@ -640,7 +640,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
             rootUi.setup(localStore, fileSystem, lightingController);
             HEAP_PROFILE_END(rootUISetup);
             if (prefs.justUpdatedFirmware.get().value_or(false)) {
-                auto compileTime = AppCompileTimeString();
+                auto compileTime = AppCompileTimeLocalString();
                 std::string msg =
                     compileTime.empty()
                         ? StringFormat("Updated firmware to\n%s\n\nPress any button to continue",

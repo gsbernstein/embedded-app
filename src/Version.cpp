@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <esp_app_desc.h>
 
 char versionString[16] = "\0";
@@ -51,9 +52,21 @@ auto AppElfSha256String() -> std::string {
     return FormatAppSha256(desc->app_elf_sha256);
 }
 
-auto ParseCompileTimeIso(const char *dateStr, const char *timeStr) -> std::string {
+namespace {
+
+struct ParsedCompileTime {
+    int year{};
+    int month{};
+    int day{};
+    int hour{};
+    int minute{};
+    int second{};
+};
+
+auto ParseCompileTimeComponents(const char *dateStr, const char *timeStr, ParsedCompileTime &out)
+    -> bool {
     if (dateStr == nullptr || timeStr == nullptr) {
-        return "";
+        return false;
     }
 
     int year = 0;
@@ -64,7 +77,7 @@ auto ParseCompileTimeIso(const char *dateStr, const char *timeStr) -> std::strin
     if (std::sscanf(dateStr, "%4d-%2d-%2d", &year, &month, &day) != 3) {
         char monthStr[4] = {};
         if (std::sscanf(dateStr, "%3s %d %d", monthStr, &day, &year) != 3) {
-            return "";
+            return false;
         }
         static constexpr const char *MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -81,15 +94,36 @@ auto ParseCompileTimeIso(const char *dateStr, const char *timeStr) -> std::strin
     int minute = 0;
     int second = 0;
     if (std::sscanf(timeStr, "%2d:%2d:%2d", &hour, &minute, &second) != 3) {
-        return "";
+        return false;
     }
 
     if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 ||
         minute < 0 || minute > 59 || second < 0 || second > 59) {
-        return "";
+        return false;
     }
 
-    return StringFormat("%04d-%02d-%02dT%02d:%02d:%02d", year, month, day, hour, minute, second);
+    out = {year, month, day, hour, minute, second};
+    return true;
+}
+
+auto DaysFromCivil(int64_t year, unsigned month, unsigned day) -> int64_t {
+    year -= month <= 2 ? 1 : 0;
+    const int64_t era = (year >= 0 ? year : year - 399) / 400;
+    const auto yoe = static_cast<unsigned>(year - era * 400);
+    const unsigned doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + static_cast<int64_t>(doe) - 719468;
+}
+
+} // namespace
+
+auto ParseCompileTimeIso(const char *dateStr, const char *timeStr) -> std::string {
+    ParsedCompileTime parsed;
+    if (!ParseCompileTimeComponents(dateStr, timeStr, parsed)) {
+        return "";
+    }
+    return StringFormat("%04d-%02d-%02dT%02d:%02d:%02d", parsed.year, parsed.month, parsed.day,
+                        parsed.hour, parsed.minute, parsed.second);
 }
 
 auto AppCompileTimeString() -> std::string {
@@ -98,4 +132,32 @@ auto AppCompileTimeString() -> std::string {
         return "";
     }
     return ParseCompileTimeIso(desc->date, desc->time);
+}
+
+auto FormatCompileTimeLocal(const char *dateStr, const char *timeStr) -> std::string {
+    ParsedCompileTime parsed;
+    if (!ParseCompileTimeComponents(dateStr, timeStr, parsed)) {
+        return "";
+    }
+
+    int64_t days = DaysFromCivil(parsed.year, static_cast<unsigned>(parsed.month),
+                                 static_cast<unsigned>(parsed.day));
+    time_t epoch = static_cast<time_t>(days * 86400 + parsed.hour * 3600 + parsed.minute * 60 +
+                                       parsed.second);
+    struct tm localTm {};
+    if (localtime_r(&epoch, &localTm) == nullptr) {
+        return "";
+    }
+
+    return StringFormat("%04d-%02d-%02d %02d:%02d:%02d", localTm.tm_year + 1900,
+                        localTm.tm_mon + 1, localTm.tm_mday, localTm.tm_hour, localTm.tm_min,
+                        localTm.tm_sec);
+}
+
+auto AppCompileTimeLocalString() -> std::string {
+    const esp_app_desc_t *desc = esp_app_get_description();
+    if (desc == nullptr) {
+        return "";
+    }
+    return FormatCompileTimeLocal(desc->date, desc->time);
 }
