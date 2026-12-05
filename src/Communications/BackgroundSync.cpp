@@ -57,36 +57,43 @@ auto BackgroundSync(PowerManager &powerManager, PreferencesStore &prefs, LocalSt
 #endif
 
     // Check for firmware first (in case there's some super busted issue that needs fixing)
-    bool autoInstall = (CONFIG_USE_CUSTOM_FIRMWARE_UPDATE != 0);
-    auto firmwareDownloader = std::make_shared<FirmwareDownloader>(prefs, cancel, !autoInstall);
-    firmwareDownloader->downloadFirmware(
-        [firmwareDownloader, &localStore, &prefs, &powerManager](
-            const FirmwareDownloadState &state) {
-        if (state.state == FirmwareDownloadState::Failure) {
-            log_i("Firmware download for %s failed with error: %s",
-                  firmwareDownloader->response.latestGlassesFirmware.version.c_str(),
-                  state.message.c_str());
-        } else if (state.state == FirmwareDownloadState::AlreadyDownloaded) {
-            log_i("Firmware download for %s already queued.",
-                  firmwareDownloader->response.latestGlassesFirmware.version.c_str());
-        } else if (state.state == FirmwareDownloadState::Downloaded) {
-            log_i("Firmware download for %s successful. Mark for install.",
-                  firmwareDownloader->response.latestGlassesFirmware.version.c_str());
-            localStore.saveFirmware(firmwareDownloader->response.latestGlassesFirmware);
-        } else if (state.state == FirmwareDownloadState::Installed) {
-            log_i("Firmware %s installed; rebooting into new firmware.",
-                  firmwareDownloader->response.latestGlassesFirmware.version.c_str());
-            prefs.firmwareLoaded.remove();
-            localStore.resetFirmware();
-            prefs.justUpdatedFirmware.set(true);
-            WiFi::getInstance().disconnectWiFi(3000);
-            powerManager.reboot();
-        } else if (state.state == FirmwareDownloadState::AlreadyUpToDate) {
-            log_i("Firmware up to date.");
-        } else {
-            return;
-        }
-    });
+    bool useCustomFirmwareUpdate = (CONFIG_USE_CUSTOM_FIRMWARE_UPDATE != 0);
+    bool skipInstall = !useCustomFirmwareUpdate;
+    bool allowBle = !useCustomFirmwareUpdate;
+    if (allowBle || wifiConnected) {
+        auto firmwareDownloader =
+            std::make_shared<FirmwareDownloader>(prefs, cancel, skipInstall, allowBle);
+        firmwareDownloader->downloadFirmware(
+            [firmwareDownloader, &localStore, &prefs, &powerManager](
+                const FirmwareDownloadState &state) {
+            if (state.state == FirmwareDownloadState::Failure) {
+                log_i("Firmware download for %s failed with error: %s",
+                      firmwareDownloader->response.latestGlassesFirmware.version.c_str(),
+                      state.message.c_str());
+            } else if (state.state == FirmwareDownloadState::AlreadyDownloaded) {
+                log_i("Firmware download for %s already queued.",
+                      firmwareDownloader->response.latestGlassesFirmware.version.c_str());
+            } else if (state.state == FirmwareDownloadState::Downloaded) {
+                log_i("Firmware download for %s successful. Mark for install.",
+                      firmwareDownloader->response.latestGlassesFirmware.version.c_str());
+                localStore.saveFirmware(firmwareDownloader->response.latestGlassesFirmware);
+            } else if (state.state == FirmwareDownloadState::Installed) {
+                log_i("Firmware %s installed; rebooting into new firmware.",
+                      firmwareDownloader->response.latestGlassesFirmware.version.c_str());
+                prefs.firmwareLoaded.remove();
+                localStore.resetFirmware();
+                prefs.justUpdatedFirmware.set(true);
+                WiFi::getInstance().disconnectWiFi(3000);
+                powerManager.reboot();
+            } else if (state.state == FirmwareDownloadState::AlreadyUpToDate) {
+                log_i("Firmware up to date.");
+            } else {
+                return;
+            }
+        });
+    } else {
+        log_i("Skipping custom firmware auto-update over BLE proxy");
+    }
 
     if (CancelFlag::isCancelled(cancel)) {
         return false;

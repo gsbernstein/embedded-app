@@ -55,8 +55,8 @@ void FirmwareDownloader::downloadFirmware(
     }
 
 #if CONFIG_USE_BLE_SERVER_PROXY
-    // Try BLE if WiFi failed and BLE is not disabled
-    if (!wifiConnected && !prefs_.bleDisabled.get().value_or(false)) {
+    // Try BLE if allowed, WiFi failed, and BLE is not disabled
+    if (allowBle_ && !wifiConnected && !prefs_.bleDisabled.get().value_or(false)) {
         if (!BLEManager::getInstance()->connectProxy(cancel_)) {
             setState(FirmwareDownloadState{.state = FirmwareDownloadState::State::Failure,
                                            .message = "Failed to connect via WiFi or BLE"});
