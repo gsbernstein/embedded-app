@@ -35,8 +35,10 @@ TEST_CASE("Version formats UTC compile timestamps in local timezone", "[firmware
     setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
     tzset();
 
-    REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "21:18:33") == "2026-12-05 13:18:33");
-    REQUIRE(FormatCompileTimeLocal("Jul  4 2026", "21:18:33") == "2026-07-04 14:18:33");
+    REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "21:18:33") == "Dec 5, 2026 1:18 PM");
+    REQUIRE(FormatCompileTimeLocal("Jul  4 2026", "21:18:33") == "Jul 4, 2026 2:18 PM");
+    REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "08:05:00") == "Dec 5, 2026 12:05 AM");
+    REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "20:00:00") == "Dec 5, 2026 12:00 PM");
     REQUIRE(FormatCompileTimeLocal("invalid", "21:18:33").empty());
 
     if (hadTz) {

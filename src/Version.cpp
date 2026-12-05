@@ -54,6 +54,9 @@ auto AppElfSha256String() -> std::string {
 
 namespace {
 
+constexpr const char *MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
 struct ParsedCompileTime {
     int year{};
     int month{};
@@ -79,8 +82,6 @@ auto ParseCompileTimeComponents(const char *dateStr, const char *timeStr, Parsed
         if (std::sscanf(dateStr, "%3s %d %d", monthStr, &day, &year) != 3) {
             return false;
         }
-        static constexpr const char *MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         month = 0;
         for (int i = 0; i < 12; i++) {
             if (std::strncmp(monthStr, MONTHS[i], 3) == 0) {
@@ -151,9 +152,16 @@ auto FormatCompileTimeLocal(const char *dateStr, const char *timeStr) -> std::st
         return "";
     }
 
-    return StringFormat("%04d-%02d-%02d %02d:%02d:%02d", localTm.tm_year + 1900,
-                        localTm.tm_mon + 1, localTm.tm_mday, localTm.tm_hour, localTm.tm_min,
-                        localTm.tm_sec);
+    if (localTm.tm_mon < 0 || localTm.tm_mon >= 12) {
+        return "";
+    }
+    int hour12 = localTm.tm_hour % 12;
+    if (hour12 == 0) {
+        hour12 = 12;
+    }
+    const char *ampm = localTm.tm_hour >= 12 ? "PM" : "AM";
+    return StringFormat("%s %d, %04d %d:%02d %s", MONTHS[localTm.tm_mon], localTm.tm_mday,
+                        localTm.tm_year + 1900, hour12, localTm.tm_min, ampm);
 }
 
 auto AppCompileTimeLocalString() -> std::string {
