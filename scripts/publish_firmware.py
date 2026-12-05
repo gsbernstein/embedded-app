@@ -261,6 +261,11 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default="gh-pages",
         help="Branch to publish firmware artifacts to (default: gh-pages).",
     )
+    parser.add_argument(
+        "--deploy-branch",
+        default="last-deploy",
+        help="Branch to force-push to HEAD after publishing (default: last-deploy, pass '' to disable).",
+    )
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--push",
@@ -347,6 +352,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         metadata=metadata,
         manifest_json=manifest_json,
     )
+    if args.deploy_branch:
+        print(f"Updating '{args.deploy_branch}' on {remote} to HEAD...")
+        run_cmd(
+            ["git", "push", "--force", remote, f"HEAD:refs/heads/{args.deploy_branch}"],
+            cwd=repo_root,
+        )
     print(f"\nPublished latest firmware ({metadata.compile_time}) to {remote}/{args.branch}.")
     return 0
 
