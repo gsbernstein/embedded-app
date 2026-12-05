@@ -178,30 +178,13 @@ def publish_to_branch(
     metadata: AppMetadata,
     manifest_json: str,
 ) -> None:
-    ls_proc = run_cmd(
-        ["git", "ls-remote", "--heads", remote, branch],
-        cwd=repo_root,
-        capture=True,
-    )
-    branch_exists = bool(ls_proc.stdout.strip())
-
     with tempfile.TemporaryDirectory(prefix="fw-publish-") as tmp_str:
         worktree_dir = Path(tmp_str) / "worktree"
-        temp_orphan_branch: Optional[str] = None
+        temp_orphan_branch = f"_publish_tmp_{os.getpid()}"
 
-        if branch_exists:
-            print(f"Fetching {remote}/{branch}...")
-            run_cmd(["git", "fetch", remote, branch], cwd=repo_root)
-            run_cmd(
-                ["git", "worktree", "add", "--detach", str(worktree_dir), "FETCH_HEAD"],
-                cwd=repo_root,
-            )
-        else:
-            print(f"Creating new orphan branch '{branch}' on {remote}...")
-            temp_orphan_branch = f"_publish_tmp_{os.getpid()}"
-            run_cmd(["git", "worktree", "add", "--detach", str(worktree_dir), "HEAD"], cwd=repo_root)
-            run_cmd(["git", "checkout", "--orphan", temp_orphan_branch], cwd=worktree_dir)
-            run_cmd(["git", "rm", "-rf", "--quiet", "."], cwd=worktree_dir, check=False)
+        run_cmd(["git", "worktree", "add", "--detach", str(worktree_dir), "HEAD"], cwd=repo_root)
+        run_cmd(["git", "checkout", "--orphan", temp_orphan_branch], cwd=worktree_dir)
+        run_cmd(["git", "rm", "-rf", "--quiet", "."], cwd=worktree_dir, check=False)
 
         try:
             (worktree_dir / ".nojekyll").touch()
@@ -213,11 +196,6 @@ def publish_to_branch(
             (firmware_dir / "latest.json").write_text(manifest_json, encoding="utf-8")
 
             run_cmd(["git", "add", "-A"], cwd=worktree_dir)
-            status_proc = run_cmd(["git", "status", "--porcelain"], cwd=worktree_dir, capture=True)
-            if not status_proc.stdout.strip():
-                print("No changes to commit on gh-pages; manifest and binary are already up to date.")
-                return
-
             run_cmd(
                 [
                     "git",
@@ -227,9 +205,9 @@ def publish_to_branch(
                 ],
                 cwd=worktree_dir,
             )
-            print(f"Pushing to {remote} {branch}...")
+            print(f"Force-pushing single-commit '{branch}' to {remote}...")
             run_cmd(
-                ["git", "push", remote, f"HEAD:refs/heads/{branch}"],
+                ["git", "push", "--force", remote, f"HEAD:refs/heads/{branch}"],
                 cwd=worktree_dir,
             )
         finally:
@@ -238,12 +216,11 @@ def publish_to_branch(
                 cwd=repo_root,
                 check=False,
             )
-            if temp_orphan_branch:
-                run_cmd(
-                    ["git", "branch", "-D", temp_orphan_branch],
-                    cwd=repo_root,
-                    check=False,
-                )
+            run_cmd(
+                ["git", "branch", "-D", temp_orphan_branch],
+                cwd=repo_root,
+                check=False,
+            )
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
