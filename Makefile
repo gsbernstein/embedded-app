@@ -195,6 +195,7 @@ size: check_idf
 
 .PHONY: build
 build: check_idf
+	@rm -f build-$(TARGET)/esp-idf/esp_app_format/CMakeFiles/__idf_esp_app_format.dir/esp_app_desc.c.obj
 	$(IDF_ENV) idf.py $(IDF_PROFILE) build
 
 .PHONY: flash
