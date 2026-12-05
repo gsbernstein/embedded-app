@@ -1,0 +1,11 @@
+{
+  "latest_glasses_firmware": {
+    "version": "release/v1.6.0-34-gda35b6b4",
+    "app_sha256": "d254d279826550659f3a9d0e5a5cb4471b3153d19a2dd7827f50576cce7bdf4c",
+    "compile_time": "2026-12-05T21:18:33",
+    "url": "https://gsbernstein.github.io/embedded-app/firmware/latest.bin",
+    "file_size": 3449360,
+    "md5_hash": "77836bff37b7dd7e5968aa6c6c146d8c",
+    "release_notes": "Restrict unattended custom OTA auto-install to WiFi HTTPS"
+  }
+}
