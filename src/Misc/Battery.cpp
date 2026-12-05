@@ -112,15 +112,31 @@ auto Battery::getBatteryPercentageOnlyString() -> std::string {
 }
 
 auto Battery::getBatteryPercentage() -> float {
-    float voltageLevelLeft = this->getLeftBatteryVoltage();
-    float batteryFractionLeft =
-        (voltageLevelLeft - BATTERY_MIN_VOLTAGE) / (BATTERY_MAX_VOLTAGE - BATTERY_MIN_VOLTAGE);
-    float voltageLevelRight = this->getRightBatteryVoltage();
-    float batteryFractionRight =
-        (voltageLevelRight - BATTERY_MIN_VOLTAGE) / (BATTERY_MAX_VOLTAGE - BATTERY_MIN_VOLTAGE);
-    batteryFractionLeft = std::clamp(batteryFractionLeft, 0.0f, 1.0f);
-    batteryFractionRight = std::clamp(batteryFractionRight, 0.0f, 1.0f);
-    float batteryAverage = (batteryFractionLeft + batteryFractionRight) / 2.0 * 100;
+    bool excludeDisconnected = prefs_.excludeDisconnectedBattery.get().value_or(false);
+    bool includeLeft = !excludeDisconnected || leftConnected_;
+    bool includeRight = !excludeDisconnected || rightConnected_;
+
+    float fractionSum = 0.0f;
+    int includedCount = 0;
+
+    if (includeLeft) {
+        float voltageLevelLeft = this->getLeftBatteryVoltage();
+        float batteryFractionLeft =
+            (voltageLevelLeft - BATTERY_MIN_VOLTAGE) / (BATTERY_MAX_VOLTAGE - BATTERY_MIN_VOLTAGE);
+        fractionSum += std::clamp(batteryFractionLeft, 0.0f, 1.0f);
+        includedCount++;
+    }
+
+    if (includeRight) {
+        float voltageLevelRight = this->getRightBatteryVoltage();
+        float batteryFractionRight =
+            (voltageLevelRight - BATTERY_MIN_VOLTAGE) / (BATTERY_MAX_VOLTAGE - BATTERY_MIN_VOLTAGE);
+        fractionSum += std::clamp(batteryFractionRight, 0.0f, 1.0f);
+        includedCount++;
+    }
+
+    float batteryAverage =
+        includedCount > 0 ? (fractionSum / static_cast<float>(includedCount)) * 100.0f : 0.0f;
 
     // log_d("Battery: %.0f%% (left: %fV, right %fV)", batteryAverage, voltageLevelLeft,
     // voltageLevelRight);

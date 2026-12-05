@@ -36,6 +36,9 @@ public:
     auto batteryVeryLow() -> bool { return getBatteryPercentage() <= 25.0; }
 
     [[nodiscard]] auto getDepleted() const -> bool;
+    [[nodiscard]] auto hasSingleDisconnectedBattery() const -> bool {
+        return leftConnected_ != rightConnected_;
+    }
 
     void saveLastBatteryReport();
 

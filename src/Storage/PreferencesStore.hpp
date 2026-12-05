@@ -560,6 +560,7 @@ public:
           userEmail(*this, "user-email"),
           // only touch the lines above this when deleting those prefs. Do not renumber. Add below 
           // to add a new boolFlag with incrementing value.
+          excludeDisconnectedBattery(boolFlags_, 26),
           preferencesStoreMigrationVersion_(*this, "ps-version"),
           boolFlags_(*this, "bool-flags") {}
     // clang-format on
@@ -921,6 +922,7 @@ public:
     PrefsItem<uint32_t> bookQuestionsVersion;
     PrefsItem<SpiramVector<uint8_t>> privateKey;
     PrefsItem<std::string> userEmail;
+    BooleanFlag excludeDisconnectedBattery;
 
     // These are RTC_SLOW_MEM variables that persist across deep sleep / wake cycles but will be
     // reset on power cycles
