@@ -12,7 +12,7 @@
 BatteryScreen::BatteryScreen(DisplaySystem &display, PreferencesStore &prefs, Battery &battery)
     : EinkView(display), prefs_(prefs), battery_(battery),
       backLabelView_(display, "Debug Settings"), batteryStatusView_(display, ""),
-      combinedTempView_(display, ""), pageTurnerStatusView_(display, ""), menuView_(display),
+      overallTempView_(display, ""), pageTurnerStatusView_(display, ""), menuView_(display),
       leftTemp_(99), rightTemp_(99) {
 
 #if CONFIG_DISPLAY_EINKET013TT1
@@ -43,9 +43,9 @@ BatteryScreen::BatteryScreen(DisplaySystem &display, PreferencesStore &prefs, Ba
 
 void BatteryScreen::updateStatusText() {
     batteryStatusView_.setText(battery_.getBatteryLifeString());
-    combinedTempView_.setText(StringFormat("Combined: %s  L: %dC  R: %dC",
-                                           battery_.getBatteryPercentageOnlyString().c_str(),
-                                           leftTemp_, rightTemp_));
+    overallTempView_.setText(StringFormat("Overall: %s  L: %dC  R: %dC",
+                                          battery_.getBatteryPercentageOnlyString().c_str(),
+                                          leftTemp_, rightTemp_));
     auto ptBatteryPct = PreferencesStore::lastPageTurnerBattery;
     auto ptBuild = prefs_.lastPageTurnerBuild.get().value_or("Unknown build");
     pageTurnerStatusView_.setText(
@@ -62,11 +62,11 @@ auto BatteryScreen::layout(LayoutContext &context, SolSize size) -> SolSize {
                              LayoutOptionsSizeToFit | LayoutOptionsAlignCenterHorizontal);
 
     y = batteryRect.bottom() + 4;
-    auto combinedRect =
-        context.setViewFrame(combinedTempView_, {{0, y}, {size.width, size.height - y}},
+    auto overallRect =
+        context.setViewFrame(overallTempView_, {{0, y}, {size.width, size.height - y}},
                              LayoutOptionsSizeToFit | LayoutOptionsAlignCenterHorizontal);
 
-    y = combinedRect.bottom() + 4;
+    y = overallRect.bottom() + 4;
     auto ptRect =
         context.setViewFrame(pageTurnerStatusView_, {{0, y}, {size.width, size.height - y}},
                              LayoutOptionsSizeToFit | LayoutOptionsAlignCenterHorizontal);
@@ -84,7 +84,7 @@ auto BatteryScreen::layout(LayoutContext &context, SolSize size) -> SolSize {
 void BatteryScreen::drawInRect(SolRect rect) {
     backLabelView_.draw();
     batteryStatusView_.draw();
-    combinedTempView_.draw();
+    overallTempView_.draw();
     pageTurnerStatusView_.draw();
     if (menuView_.getItemCount() > 0) {
         menuView_.draw();

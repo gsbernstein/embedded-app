@@ -28,7 +28,7 @@ protected:
     Battery &battery_;
     ArrowLabelView backLabelView_;
     SingleLineTextView batteryStatusView_;
-    SingleLineTextView combinedTempView_;
+    SingleLineTextView overallTempView_;
     SingleLineTextView pageTurnerStatusView_;
     MenuView menuView_;
     uint16_t leftTemp_{0};
