@@ -14,8 +14,6 @@ BatteryScreen::BatteryScreen(DisplaySystem &display, PreferencesStore &prefs, Ba
     auto *driver = (dynamic_cast<DisplayEinkET013TT1 *>(&display))->getDriver();
     leftTemp_ = driver->readTemperature(ScreenSide::Left);
     rightTemp_ = driver->readTemperature(ScreenSide::Right);
-#else
-
 #endif
 }
 
