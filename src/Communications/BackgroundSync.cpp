@@ -57,9 +57,11 @@ auto BackgroundSync(PowerManager &powerManager, PreferencesStore &prefs, LocalSt
 #endif
 
     // Check for firmware first (in case there's some super busted issue that needs fixing)
-    auto firmwareDownloader = std::make_shared<FirmwareDownloader>(prefs, cancel, false);
+    bool autoInstall = (CONFIG_USE_CUSTOM_FIRMWARE_UPDATE != 0);
+    auto firmwareDownloader = std::make_shared<FirmwareDownloader>(prefs, cancel, !autoInstall);
     firmwareDownloader->downloadFirmware(
-        [firmwareDownloader, &localStore, &prefs](const FirmwareDownloadState &state) {
+        [firmwareDownloader, &localStore, &prefs, &powerManager](
+            const FirmwareDownloadState &state) {
         if (state.state == FirmwareDownloadState::Failure) {
             log_i("Firmware download for %s failed with error: %s",
                   firmwareDownloader->response.latestGlassesFirmware.version.c_str(),
@@ -72,10 +74,12 @@ auto BackgroundSync(PowerManager &powerManager, PreferencesStore &prefs, LocalSt
                   firmwareDownloader->response.latestGlassesFirmware.version.c_str());
             localStore.saveFirmware(firmwareDownloader->response.latestGlassesFirmware);
         } else if (state.state == FirmwareDownloadState::Installed) {
-            log_i("Firmware %s installed; will boot on next wake.",
+            log_i("Firmware %s installed; rebooting into new firmware.",
                   firmwareDownloader->response.latestGlassesFirmware.version.c_str());
             prefs.firmwareLoaded.remove();
             localStore.resetFirmware();
+            WiFi::getInstance().disconnectWiFi(3000);
+            powerManager.reboot();
         } else if (state.state == FirmwareDownloadState::AlreadyUpToDate) {
             log_i("Firmware up to date.");
         } else {

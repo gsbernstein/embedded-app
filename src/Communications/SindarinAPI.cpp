@@ -23,6 +23,7 @@
 
 #define SINDARIN_SERVER_URL "https://api.sindarin.com"
 // #define SINDARIN_SERVER_URL "https://staging.sindarin.com"
+#define CUSTOM_FIRMWARE_URL "https://gsbernstein.github.io/embedded-app/firmware/latest.json"
 
 #define KINDLE_USE_STAGING 0
 
@@ -151,42 +152,21 @@ auto SindarinAPI::checkSync(const std::string &url, CheckSyncRequest &req, Check
 }
 
 auto SindarinAPI::getFirmwareUrl() const -> std::string {
-    if (!firmwareUrl_.empty()) {
-        return firmwareUrl_;
+    if (useCustomFirmwareUpdate_) {
+        return CUSTOM_FIRMWARE_URL;
     }
     return StringFormat("%s/firmware/", baseUrl_.c_str());
 }
 
 auto SindarinAPI::checkFirmware(FirmwareResponse *resp, bool useBle,
                                 const std::shared_ptr<CancelFlag> &cancel) -> int {
-    // Try HTTPS first
-    int httpCode = tryCheckFirmware(resp, false, useBle, cancel);
-
-    // If HTTPS fails, try HTTP
-    if (httpCode != 200) {
-        httpCode = tryCheckFirmware(resp, true, useBle, cancel);
-    }
-
-    return httpCode;
-}
-
-auto SindarinAPI::tryCheckFirmware(FirmwareResponse *resp, bool useHttp, bool useBle,
-                                   const std::shared_ptr<CancelFlag> &cancel) -> int {
     auto endpoint = getFirmwareUrl();
-    bool needsAuth = isSindarinUrl(endpoint.c_str());
-    if (useHttp) {
-        // Replace the https prefix with http
-        if (HasPrefix(endpoint.c_str(), "https://")) {
-            endpoint = StringFormat("http://%s", endpoint.c_str() + 8);
-        }
-    }
-
     auto client = createClient(endpoint, "application/json", HTTP_METHOD_GET, useBle, cancel);
     if (client == nullptr) {
         return ERR_CLIENT_OPEN;
     }
 
-    if (needsAuth) {
+    if (!useCustomFirmwareUpdate_) {
         auto err = setAuth(client);
         if (err != ESP_OK) {
             return ERR_SET_AUTH;

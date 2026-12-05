@@ -313,12 +313,14 @@ menu "Sol Options"
     endmenu
 
     menu "Firmware Update Settings"
-        config FIRMWARE_UPDATE_URL
-            string "Firmware Update Manifest URL"
-            default "https://gsbernstein.github.io/embedded-app/firmware/latest.json"
+        config USE_CUSTOM_FIRMWARE_UPDATE
+            bool "Use custom GitHub Pages firmware auto-update"
+            default y if DISPLAY_EINKET013TT1 && USE_LTR329 && USE_MMC5603
+            default n
             help
-                URL for checking firmware updates. Leave empty to fall back to
-                <SINDARIN_SERVER_URL>/firmware/ (requires Sol cloud auth).
+                Check https://gsbernstein.github.io/embedded-app/firmware/latest.json
+                without Sol cloud auth and auto-install newer builds during background sync.
+                Disable to use the default Sol backend (<SINDARIN_SERVER_URL>/firmware/).
     endmenu
 
     menu "File Storage"

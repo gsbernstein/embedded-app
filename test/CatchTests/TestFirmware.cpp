@@ -95,18 +95,14 @@ TEST_CASE("Firmware isNewerThan compares hash and compileTime with SemVer fallba
     REQUIRE_FALSE(legacy.isNewerThan("1.6.1", shaA, "2026-12-05T12:00:00"));
 }
 
-TEST_CASE("SindarinAPI firmware URL configuration and auth boundary", "[firmware]") {
+TEST_CASE("SindarinAPI firmware URL strategy", "[firmware]") {
     SindarinAPI api("https://api.sindarin.com");
 
-    REQUIRE(api.getFirmwareUrl() == CONFIG_FIRMWARE_UPDATE_URL);
-    REQUIRE_FALSE(api.isSindarinUrl(api.getFirmwareUrl().c_str()));
-    REQUIRE(api.isSindarinUrl("https://api.sindarin.com/firmware/"));
+    REQUIRE(api.getFirmwareUrl() == "https://gsbernstein.github.io/embedded-app/firmware/latest.json");
 
-    api.overrideFirmwareUrl("https://example.com/custom/latest.json");
-    REQUIRE(api.getFirmwareUrl() == "https://example.com/custom/latest.json");
-    REQUIRE_FALSE(api.isSindarinUrl(api.getFirmwareUrl().c_str()));
-
-    api.overrideFirmwareUrl("");
+    api.setUseCustomFirmwareUpdate(false);
     REQUIRE(api.getFirmwareUrl() == "https://api.sindarin.com/firmware/");
-    REQUIRE(api.isSindarinUrl(api.getFirmwareUrl().c_str()));
+
+    api.setUseCustomFirmwareUpdate(true);
+    REQUIRE(api.getFirmwareUrl() == "https://gsbernstein.github.io/embedded-app/firmware/latest.json");
 }

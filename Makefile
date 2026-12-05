@@ -3,7 +3,7 @@ all: build
 SHELL := /bin/bash
 IDF_PATH ?= $(HOME)/esp/esp-idf
 export IDF_PATH
-IDF_ENV = . "$$IDF_PATH/export.sh" &&
+IDF_ENV = export TZ=UTC && . "$$IDF_PATH/export.sh" &&
 
 # Use all but 1 core for building
 NUM_CORES := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu)
