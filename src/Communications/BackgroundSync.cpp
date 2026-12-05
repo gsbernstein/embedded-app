@@ -78,6 +78,7 @@ auto BackgroundSync(PowerManager &powerManager, PreferencesStore &prefs, LocalSt
                   firmwareDownloader->response.latestGlassesFirmware.version.c_str());
             prefs.firmwareLoaded.remove();
             localStore.resetFirmware();
+            prefs.justUpdatedFirmware.set(true);
             WiFi::getInstance().disconnectWiFi(3000);
             powerManager.reboot();
         } else if (state.state == FirmwareDownloadState::AlreadyUpToDate) {
