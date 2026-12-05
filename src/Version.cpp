@@ -106,6 +106,8 @@ auto ParseCompileTimeComponents(const char *dateStr, const char *timeStr, Parsed
     return true;
 }
 
+// Howard Hinnant's civil-from-days inverse (days since 1970-01-01):
+// https://howardhinnant.github.io/date_algorithms.html#days_from_civil
 auto DaysFromCivil(int64_t year, unsigned month, unsigned day) -> int64_t {
     year -= month <= 2 ? 1 : 0;
     const int64_t era = (year >= 0 ? year : year - 399) / 400;
