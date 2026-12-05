@@ -164,10 +164,8 @@ def compute_md5(path: Path) -> str:
 
 
 def build_firmware(repo_root: Path, target: str) -> None:
-    env = os.environ.copy()
-    env["TARGET"] = target
     print(f"Building firmware TARGET={target}...")
-    subprocess.run(["make", "build"], cwd=str(repo_root), env=env, check=True)
+    subprocess.run(["make", f"TARGET={target}", "build"], cwd=str(repo_root), check=True)
 
 
 def publish_to_branch(
@@ -239,6 +237,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--target",
         default="glasses-release",
+        choices=["glasses-release", "glasses-debug"],
         help="Build target name used for --build and default --bin path (default: glasses-release).",
     )
     parser.add_argument(
@@ -284,6 +283,28 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
 
+    remote = detect_remote(repo_root, args.remote)
+    base_url = derive_base_url(repo_root, remote, args.base_url)
+
+    if args.push:
+        if not remote:
+            print("Error: No git remote configured to push to.", file=sys.stderr)
+            return 1
+        status_proc = run_cmd(["git", "status", "--porcelain"], cwd=repo_root, capture=True)
+        if status_proc.stdout.strip():
+            print(
+                "Error: Working tree has uncommitted changes. Commit or stash before publishing.",
+                file=sys.stderr,
+            )
+            return 1
+        if base_url != DEFAULT_BASE_URL and args.base_url is None:
+            print(
+                f"Error: Derived publishing URL '{base_url}' does not match '{DEFAULT_BASE_URL}'. "
+                "Use --remote gsbernstein or pass --base-url explicitly.",
+                file=sys.stderr,
+            )
+            return 1
+
     if args.build:
         build_firmware(repo_root, args.target)
 
@@ -301,8 +322,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    remote = detect_remote(repo_root, args.remote)
-    base_url = derive_base_url(repo_root, remote, args.base_url)
     release_notes = (
         args.release_notes if args.release_notes is not None else default_release_notes(repo_root)
     )
@@ -339,10 +358,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not args.push:
         print("\nDry run only (pass --push to commit and push to GitHub Pages).")
         return 0
-
-    if not remote:
-        print("Error: No git remote configured to push to.", file=sys.stderr)
-        return 1
 
     publish_to_branch(
         repo_root=repo_root,
