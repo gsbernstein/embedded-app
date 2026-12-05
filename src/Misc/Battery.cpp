@@ -112,7 +112,8 @@ auto Battery::getBatteryPercentageOnlyString() -> std::string {
 }
 
 auto Battery::getBatteryPercentage() -> float {
-    bool excludeDisconnected = prefs_.excludeDisconnectedBattery.get().value_or(false);
+    bool excludeDisconnected =
+        prefs_.started() && prefs_.excludeDisconnectedBattery.get().value_or(false);
     bool includeLeft = !excludeDisconnected || leftConnected_;
     bool includeRight = !excludeDisconnected || rightConnected_;
 

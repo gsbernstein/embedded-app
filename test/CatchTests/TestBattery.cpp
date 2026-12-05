@@ -150,4 +150,28 @@ TEST_CASE("Exclude disconnected battery preference affects percentage calculatio
         screen.processCommand(RemoteCommand::BACK);
         REQUIRE(wentBack);
     }
+
+    SECTION("Reading battery percentage before prefs.begin() does not poison cached bool flags") {
+        std::string prefsPath = std::string(tmpDir) + "/pre_init_prefs.ini";
+        {
+            PreferencesStore initialPrefs;
+            initialPrefs.begin(prefsPath.c_str());
+            initialPrefs.alwaysShowBattery.set(true);
+            initialPrefs.excludeDisconnectedBattery.set(true);
+        }
+
+        PreferencesStore unstartedPrefs;
+        Telemetry telemetry2(fs, unstartedPrefs);
+        TestBattery battery2(fs, unstartedPrefs, telemetry2);
+        battery2.setMeasurements(0.0f, false, voltageForPercent(70.0f), true);
+
+        REQUIRE_FALSE(unstartedPrefs.started());
+        REQUIRE(battery2.getBatteryPercentage() == Catch::Approx(35.0f).margin(0.5f));
+
+        unstartedPrefs.begin(prefsPath.c_str());
+        REQUIRE(unstartedPrefs.started());
+        REQUIRE(unstartedPrefs.alwaysShowBattery.get().value_or(false));
+        REQUIRE(unstartedPrefs.excludeDisconnectedBattery.get().value_or(false));
+        REQUIRE(battery2.getBatteryPercentage() == Catch::Approx(70.0f).margin(0.5f));
+    }
 }
