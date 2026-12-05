@@ -30,6 +30,10 @@
 #define CONFIG_SHOW_STOCK_SOL_UI 0
 #endif
 
+#ifndef CONFIG_FIRMWARE_UPDATE_URL
+#define CONFIG_FIRMWARE_UPDATE_URL "https://gsbernstein.github.io/embedded-app/firmware/latest.json"
+#endif
+
 #ifdef CONFIG_LED_INVERT
 #define LED_ON LOW
 #define LED_OFF HIGH

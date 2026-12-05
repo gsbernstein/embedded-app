@@ -21,6 +21,7 @@
 #include "Models/UserReadable.hpp"
 #include "Storage/FileSystem.hpp"
 #include "Storage/PreferencesStore.hpp"
+#include "config.h"
 
 enum SindarinError {
     ERR_SET_AUTH = -1,
@@ -48,12 +49,15 @@ enum SindarinError {
 
 class SindarinAPI {
 public:
-    SindarinAPI(std::string baseUrl) : baseUrl_(std::move(baseUrl)) {}
+    SindarinAPI(std::string baseUrl, std::string firmwareUrl = CONFIG_FIRMWARE_UPDATE_URL)
+        : baseUrl_(std::move(baseUrl)), firmwareUrl_(std::move(firmwareUrl)) {}
     SindarinAPI(SindarinAPI const &) = delete;
 
     static auto getInstance() -> std::shared_ptr<SindarinAPI>;
 
     void overrideBaseUrl(std::string baseUrl) { baseUrl_ = std::move(baseUrl); }
+    void overrideFirmwareUrl(std::string firmwareUrl) { firmwareUrl_ = std::move(firmwareUrl); }
+    auto getFirmwareUrl() const -> std::string;
     auto isSindarinUrl(const char *url) -> bool;
     void setAccessToken(const std::string &accessToken);
 
@@ -111,5 +115,6 @@ private:
 protected:
     static std::shared_ptr<SindarinAPI> instance;
     std::string baseUrl_;
+    std::string firmwareUrl_;
     std::string accessToken_;
 };

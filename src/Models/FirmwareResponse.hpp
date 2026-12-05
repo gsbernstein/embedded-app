@@ -1,3 +1,5 @@
+#pragma once
+
 #include <Spiram/String.hpp>
 #include <string>
 

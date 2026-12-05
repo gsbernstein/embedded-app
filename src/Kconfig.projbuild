@@ -312,6 +312,15 @@ menu "Sol Options"
                 available in Reading Style either way).
     endmenu
 
+    menu "Firmware Update Settings"
+        config FIRMWARE_UPDATE_URL
+            string "Firmware Update Manifest URL"
+            default "https://gsbernstein.github.io/embedded-app/firmware/latest.json"
+            help
+                URL for checking firmware updates. Leave empty to fall back to
+                <SINDARIN_SERVER_URL>/firmware/ (requires Sol cloud auth).
+    endmenu
+
     menu "File Storage"
         choice
             prompt "Filesystem"
