@@ -639,6 +639,18 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
             HEAP_PROFILE_START(rootUISetup);
             rootUi.setup(localStore, fileSystem, lightingController);
             HEAP_PROFILE_END(rootUISetup);
+            if (prefs.justUpdatedFirmware.get().value_or(false)) {
+                auto compileTime = AppCompileTimeString();
+                std::string msg =
+                    compileTime.empty()
+                        ? StringFormat("Updated firmware to\n%s\n\nPress any button to continue",
+                                       GitVersionString())
+                        : StringFormat("Updated firmware to\n%s\n%s\n\nPress any button to continue",
+                                       GitVersionString(), compileTime.c_str());
+                rootUi.showTemporaryMessage(
+                    msg, []() { prefs.justUpdatedFirmware.set(false); },
+                    TEMP_MSG_DURATION_NO_CLOSE);
+            }
             rootUi.renderIfNeeded();
             log_i("First screen rendered after boot in %" PRIu64 " ms",
                   esp_timer_get_time() / 1000);

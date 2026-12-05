@@ -1855,8 +1855,8 @@ auto LocalStore::getPendingFirmwareUpdate(Firmware &firmware) const -> bool {
         return false;
     }
 
-    return SemVerCompareVersions(SemanticVersionString(), firmware.version) ==
-           SemVerComparison::LessThan;
+    return firmware.isNewerThan(SemanticVersionString(), AppElfSha256String(),
+                                AppCompileTimeString());
 }
 
 void LocalStore::resetFirmware() { fileSystem.remove(firmwarePath); }

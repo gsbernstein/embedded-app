@@ -35,8 +35,9 @@ struct FirmwareDownloadState {
 class FirmwareDownloader {
 public:
     FirmwareDownloader(PreferencesStore &prefs, std::shared_ptr<CancelFlag> cancel,
-                       bool skipInstall = false)
-        : prefs_(prefs), cancel_(std::move(cancel)), skipInstall_(skipInstall){};
+                       bool skipInstall = false, bool allowBle = true)
+        : prefs_(prefs), cancel_(std::move(cancel)), skipInstall_(skipInstall),
+          allowBle_(allowBle){};
 
     void downloadFirmware(const std::function<void(FirmwareDownloadState state)> &progressCallback);
 
@@ -47,4 +48,5 @@ protected:
     PreferencesStore &prefs_;
     std::shared_ptr<CancelFlag> cancel_;
     bool skipInstall_;
+    bool allowBle_;
 };

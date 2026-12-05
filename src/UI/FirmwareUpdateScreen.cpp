@@ -188,8 +188,7 @@ void FirmwareUpdateScreen::render(DisplaySystem &display) {
         checkmarkViews_[3]->setHidden(false);
         break;
     }
-    case FirmwareDownloadState::Installed:
-    case FirmwareDownloadState::AlreadyUpToDate: {
+    case FirmwareDownloadState::Installed: {
         progressBarViews_[0]->setProgress(100);
         progressBarViews_[1]->setProgress(100);
         progressBarViews_[2]->setProgress(100);
@@ -198,15 +197,31 @@ void FirmwareUpdateScreen::render(DisplaySystem &display) {
         checkmarkViews_[1]->setHidden(false);
         checkmarkViews_[2]->setHidden(false);
         checkmarkViews_[3]->setHidden(false);
-        if (state_.state == FirmwareDownloadState::AlreadyUpToDate) {
-            showPopup(StringFormat("Already up to date\n\n(version: %s)", SemanticVersionString()));
+        showPopup(StringFormat("Updated to %s\n\nRestarting...",
+                               firmwareDownloader_.versionString.c_str()));
+        break;
+    }
+    case FirmwareDownloadState::AlreadyUpToDate: {
+        progressBarViews_[0]->setProgress(100);
+        progressBarViews_[1]->setProgress(100);
+        progressBarViews_[2]->setProgress(0);
+        progressBarViews_[3]->setProgress(0);
+        checkmarkViews_[0]->setHidden(false);
+        checkmarkViews_[1]->setHidden(false);
+        checkmarkViews_[2]->setHidden(true);
+        checkmarkViews_[3]->setHidden(true);
+        cancelView_.setText("Press \ue000 to dismiss");
+        auto compileTime = AppCompileTimeString();
+        if (!compileTime.empty()) {
+            showPopup(StringFormat("Already up to date\n\n%s\n%s", GitVersionString(),
+                                   compileTime.c_str()));
         } else {
-            showPopup(StringFormat("Updated to %s\n\nRestarting...",
-                                   firmwareDownloader_.versionString.c_str()));
+            showPopup(StringFormat("Already up to date\n\n%s", GitVersionString()));
         }
         break;
     }
     case FirmwareDownloadState::Failure:
+        cancelView_.setText("Press \ue000 to dismiss");
         showPopup(StringFormat("Update failed:\n\n%s...", state_.message.c_str()));
         break;
     }
@@ -219,6 +234,15 @@ void FirmwareUpdateScreen::render(DisplaySystem &display) {
 }
 
 void FirmwareUpdateScreen::processCommand(RemoteCommand command) {
+    if (state_.state == FirmwareDownloadState::AlreadyUpToDate ||
+        state_.state == FirmwareDownloadState::Failure) {
+        if (command == RemoteCommand::ENTER || command == RemoteCommand::BACK ||
+            command == RemoteCommand::LEFT) {
+            back();
+        }
+        return;
+    }
+
     if (command == RemoteCommand::ENTER) {
         cancel();
     }
@@ -233,8 +257,6 @@ void FirmwareUpdateScreen::fail(const std::string &message) {
     state_.state = FirmwareDownloadState::Failure;
     state_.message = message;
     render(display_);
-    vTaskDelay(pdMS_TO_TICKS(3000));
-    back();
 }
 
 void FirmwareUpdateScreen::begin() {
@@ -345,9 +367,7 @@ void FirmwareUpdateScreen::begin() {
 
                 if (state.state == FirmwareDownloadState::AlreadyUpToDate ||
                     state.state == FirmwareDownloadState::Failure) {
-                    vTaskDelay(pdMS_TO_TICKS(3000));
                     resumeBLE();
-                    back();
                 } else if (state.state == FirmwareDownloadState::Installed) {
                     vTaskDelay(pdMS_TO_TICKS(3000));
                     PowerManager::getInstance().reboot();

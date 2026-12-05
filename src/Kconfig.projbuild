@@ -312,6 +312,17 @@ menu "Sol Options"
                 available in Reading Style either way).
     endmenu
 
+    menu "Firmware Update Settings"
+        config USE_CUSTOM_FIRMWARE_UPDATE
+            bool "Use custom GitHub Pages firmware auto-update"
+            default y if DISPLAY_EINKET013TT1 && USE_LTR329 && USE_MMC5603
+            default n
+            help
+                Check https://gsbernstein.github.io/embedded-app/firmware/latest.json
+                without Sol cloud auth and auto-install newer builds during background sync.
+                Disable to use the default Sol backend (<SINDARIN_SERVER_URL>/firmware/).
+    endmenu
+
     menu "File Storage"
         choice
             prompt "Filesystem"

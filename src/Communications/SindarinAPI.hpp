@@ -21,6 +21,7 @@
 #include "Models/UserReadable.hpp"
 #include "Storage/FileSystem.hpp"
 #include "Storage/PreferencesStore.hpp"
+#include "config.h"
 
 enum SindarinError {
     ERR_SET_AUTH = -1,
@@ -48,12 +49,16 @@ enum SindarinError {
 
 class SindarinAPI {
 public:
-    SindarinAPI(std::string baseUrl) : baseUrl_(std::move(baseUrl)) {}
+    SindarinAPI(std::string baseUrl,
+                bool useCustomFirmwareUpdate = CONFIG_USE_CUSTOM_FIRMWARE_UPDATE != 0)
+        : baseUrl_(std::move(baseUrl)), useCustomFirmwareUpdate_(useCustomFirmwareUpdate) {}
     SindarinAPI(SindarinAPI const &) = delete;
 
     static auto getInstance() -> std::shared_ptr<SindarinAPI>;
 
     void overrideBaseUrl(std::string baseUrl) { baseUrl_ = std::move(baseUrl); }
+    void setUseCustomFirmwareUpdate(bool enabled) { useCustomFirmwareUpdate_ = enabled; }
+    [[nodiscard]] auto getFirmwareUrl() const -> std::string;
     auto isSindarinUrl(const char *url) -> bool;
     void setAccessToken(const std::string &accessToken);
 
@@ -103,13 +108,12 @@ public:
                                  const std::shared_ptr<CancelFlag> &cancel) -> int;
 
 private:
-    auto tryCheckFirmware(FirmwareResponse *resp, bool useHttp, bool useBle,
-                          const std::shared_ptr<CancelFlag> &cancel) -> int;
     auto makeKindleRequest(const std::string &path, KindlePageResponse *resp,
                            const std::shared_ptr<CancelFlag> &cancelFlag, bool useBle) -> int;
 
 protected:
     static std::shared_ptr<SindarinAPI> instance;
     std::string baseUrl_;
+    bool useCustomFirmwareUpdate_;
     std::string accessToken_;
 };

@@ -3,7 +3,7 @@ all: build
 SHELL := /bin/bash
 IDF_PATH ?= $(HOME)/esp/esp-idf
 export IDF_PATH
-IDF_ENV = . "$$IDF_PATH/export.sh" &&
+IDF_ENV = export TZ=UTC && . "$$IDF_PATH/export.sh" &&
 
 # Use all but 1 core for building
 NUM_CORES := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu)
@@ -195,6 +195,7 @@ size: check_idf
 
 .PHONY: build
 build: check_idf
+	@rm -f build-$(TARGET)/esp-idf/esp_app_format/CMakeFiles/__idf_esp_app_format.dir/esp_app_desc.c.obj
 	$(IDF_ENV) idf.py $(IDF_PROFILE) build
 
 .PHONY: flash
@@ -259,3 +260,13 @@ program-mode:
 erase-nvs: check_idf
 	@echo "WARNING: Erasing the entire glasses NVS partition, including settings, credentials, and pairing data." >&2
 	$(IDF_ENV) esptool.py erase_region 0x9000 0x5000
+
+PUBLISH_TARGET ?= $(if $(filter file default,$(origin TARGET)),glasses-release,$(TARGET))
+
+.PHONY: publish-firmware
+publish-firmware:
+	python3 scripts/publish_firmware.py \
+		--build \
+		--target "$(PUBLISH_TARGET)" \
+		$(if $(RELEASE_NOTES),--release-notes "$(RELEASE_NOTES)") \
+		$(if $(filter 1 true yes,$(DRY_RUN)),--dry-run,--push)

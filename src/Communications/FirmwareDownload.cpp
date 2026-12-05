@@ -8,7 +8,6 @@
 
 #include "Communications/FileDownload.hpp"
 #include "Communications/WiFi.hpp"
-#include "Misc/SemVer.hpp"
 #include "Version.hpp"
 #include "sindarin-debug.h"
 
@@ -56,8 +55,8 @@ void FirmwareDownloader::downloadFirmware(
     }
 
 #if CONFIG_USE_BLE_SERVER_PROXY
-    // Try BLE if WiFi failed and BLE is not disabled
-    if (!wifiConnected && !prefs_.bleDisabled.get().value_or(false)) {
+    // Try BLE if allowed, WiFi failed, and BLE is not disabled
+    if (allowBle_ && !wifiConnected && !prefs_.bleDisabled.get().value_or(false)) {
         if (!BLEManager::getInstance()->connectProxy(cancel_)) {
             setState(FirmwareDownloadState{.state = FirmwareDownloadState::State::Failure,
                                            .message = "Failed to connect via WiFi or BLE"});
@@ -91,10 +90,15 @@ void FirmwareDownloader::downloadFirmware(
     }
 
     versionString = SemanticVersionString();
-    log_d("Existing version: %s, server version: %s", versionString.c_str(),
-          response.latestGlassesFirmware.version.c_str());
-    if (SemVerCompareVersions(response.latestGlassesFirmware.version, versionString) !=
-        SemVerComparison::GreaterThan) {
+    auto runningSha256 = AppElfSha256String();
+    auto runningCompileTime = AppCompileTimeString();
+    log_d("Existing version: %s (sha=%s, compiled=%s), server version: %s (sha=%s, compiled=%s)",
+          versionString.c_str(), runningSha256.c_str(), runningCompileTime.c_str(),
+          response.latestGlassesFirmware.version.c_str(),
+          response.latestGlassesFirmware.appSha256.c_str(),
+          response.latestGlassesFirmware.compileTime.c_str());
+    if (!response.latestGlassesFirmware.isNewerThan(versionString, runningSha256,
+                                                    runningCompileTime)) {
         setState(FirmwareDownloadState{.state = FirmwareDownloadState::State::AlreadyUpToDate});
         return;
     }

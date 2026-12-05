@@ -561,6 +561,7 @@ public:
           // only touch the lines above this when deleting those prefs. Do not renumber. Add below 
           // to add a new boolFlag with incrementing value.
           excludeDisconnectedBattery(boolFlags_, 26),
+          justUpdatedFirmware(boolFlags_, 27),
           preferencesStoreMigrationVersion_(*this, "ps-version"),
           boolFlags_(*this, "bool-flags") {}
     // clang-format on
@@ -923,6 +924,7 @@ public:
     PrefsItem<SpiramVector<uint8_t>> privateKey;
     PrefsItem<std::string> userEmail;
     BooleanFlag excludeDisconnectedBattery;
+    BooleanFlag justUpdatedFirmware;
 
     // These are RTC_SLOW_MEM variables that persist across deep sleep / wake cycles but will be
     // reset on power cycles

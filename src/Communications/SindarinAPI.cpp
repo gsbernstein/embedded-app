@@ -23,6 +23,7 @@
 
 #define SINDARIN_SERVER_URL "https://api.sindarin.com"
 // #define SINDARIN_SERVER_URL "https://staging.sindarin.com"
+#define CUSTOM_FIRMWARE_URL "https://gsbernstein.github.io/embedded-app/firmware/latest.json"
 
 #define KINDLE_USE_STAGING 0
 
@@ -150,67 +151,58 @@ auto SindarinAPI::checkSync(const std::string &url, CheckSyncRequest &req, Check
     return httpCode;
 }
 
-auto SindarinAPI::checkFirmware(FirmwareResponse *resp, bool useBle,
-                                const std::shared_ptr<CancelFlag> &cancel) -> int {
-    // Try HTTPS first
-    int httpCode = tryCheckFirmware(resp, false, useBle, cancel);
-
-    // If HTTPS fails, try HTTP
-    if (httpCode != 200) {
-        httpCode = tryCheckFirmware(resp, true, useBle, cancel);
+auto SindarinAPI::getFirmwareUrl() const -> std::string {
+    if (useCustomFirmwareUpdate_) {
+        return CUSTOM_FIRMWARE_URL;
     }
-
-    return httpCode;
+    return StringFormat("%s/firmware/", baseUrl_.c_str());
 }
 
-auto SindarinAPI::tryCheckFirmware(FirmwareResponse *resp, bool useHttp, bool useBle,
-                                   const std::shared_ptr<CancelFlag> &cancel) -> int {
-    auto endpoint = StringFormat("%s/firmware/", baseUrl_.c_str());
-    if (useHttp) {
-        // Replace the https prefix with http
-        if (HasPrefix(endpoint.c_str(), "https://")) {
-            endpoint = StringFormat("http://%s", endpoint.c_str() + 8);
-        }
-    }
-
+auto SindarinAPI::checkFirmware(FirmwareResponse *resp, bool useBle,
+                                const std::shared_ptr<CancelFlag> &cancel) -> int {
+    auto endpoint = getFirmwareUrl();
     auto client = createClient(endpoint, "application/json", HTTP_METHOD_GET, useBle, cancel);
     if (client == nullptr) {
         return ERR_CLIENT_OPEN;
     }
 
-    auto err = setAuth(client);
-    if (err != ESP_OK) {
-        return ERR_SET_AUTH;
+    if (!useCustomFirmwareUpdate_) {
+        auto err = setAuth(client);
+        if (err != ESP_OK) {
+            return ERR_SET_AUTH;
+        }
     }
 
-    err = client->open(0);
+    auto err = client->open(0);
     if (err != ESP_OK) {
         return ERR_CLIENT_OPEN;
     }
     defer { client->close(); };
 
     auto contentLength = client->fetchHeaders(cancel);
-    if (contentLength <= 0) {
+    if (contentLength <= 0 && !client->isChunkedResponse()) {
         log_e("Failed to fetch headers");
         return ERR_CONTENT_LENGTH;
     }
 
     int httpCode = client->getStatusCode();
     if (httpCode != 200) {
-        log_e("Failed to check sync: %d", httpCode);
+        log_e("Failed to check firmware: %d", httpCode);
         return httpCode;
     }
     auto stream = client->makeReadStream();
 
     SHOW_HEAP();
 
-    auto respJson = std::make_unique<SpiRamJsonDocument>(1024 + contentLength * 3);
+    auto docSize = contentLength > 0 ? (1024 + contentLength * 3) : 4096;
+    auto respJson = std::make_unique<SpiRamJsonDocument>(docSize);
     auto error = ArduinoJson::deserializeJson(*respJson, *stream);
 
     SHOW_HEAP();
 
     if (error.code() != DeserializationError::Ok) {
-        log_e("Failed to deserialize sync response: %s (length=%d)", error.c_str(), contentLength);
+        log_e("Failed to deserialize firmware response: %s (length=%d)", error.c_str(),
+              contentLength);
         return ERR_JSON_DESERIALIZE;
     }
 
