@@ -1,4 +1,5 @@
 #include <ArduinoJson.h>
+#include <Defer/Defer.hpp>
 #include <catch_amalgamated.hpp>
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +32,14 @@ TEST_CASE("Version formats UTC compile timestamps in local timezone", "[firmware
     const char *prevTz = std::getenv("TZ");
     std::string savedTz = prevTz != nullptr ? prevTz : "";
     bool hadTz = prevTz != nullptr;
+    defer {
+        if (hadTz) {
+            setenv("TZ", savedTz.c_str(), 1);
+        } else {
+            unsetenv("TZ");
+        }
+        tzset();
+    };
 
     setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
     tzset();
@@ -40,13 +49,6 @@ TEST_CASE("Version formats UTC compile timestamps in local timezone", "[firmware
     REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "08:05:00") == "Dec 5, 2026 12:05 AM");
     REQUIRE(FormatCompileTimeLocal("Dec  5 2026", "20:00:00") == "Dec 5, 2026 12:00 PM");
     REQUIRE(FormatCompileTimeLocal("invalid", "21:18:33").empty());
-
-    if (hadTz) {
-        setenv("TZ", savedTz.c_str(), 1);
-    } else {
-        unsetenv("TZ");
-    }
-    tzset();
 }
 
 TEST_CASE("FirmwareResponse parses published latest.json manifest and round-trips", "[firmware]") {
