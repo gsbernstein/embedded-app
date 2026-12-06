@@ -18,7 +18,6 @@ file(GLOB_RECURSE SOURCES
 )
 
 set(EXCLUDE_FILES
-    "${REPO_ROOT_DIR}/src/Misc/CryptoMbedTls.cpp"
     "${REPO_ROOT_DIR}/src/Misc/PlatformESP32.cpp"
     "${REPO_ROOT_DIR}/src/Storage/ExternalSPIFlash.cpp"
     "${REPO_ROOT_DIR}/src/Storage/LittleFSFileSystem.cpp"

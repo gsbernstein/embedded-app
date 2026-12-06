@@ -60,6 +60,7 @@ void LetsFocusWelcomeMenuScreen::processCommand(RemoteCommand command) {
         break;
     case RemoteCommand::NONE:
     case RemoteCommand::ANIMATION:
+    case RemoteCommand::SCREENSHOT:
         break;
     }
     setNeedsLayout();

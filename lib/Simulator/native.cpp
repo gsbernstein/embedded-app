@@ -235,6 +235,10 @@ auto mainLoop() -> bool {
             case SDLK_RETURN:
                 remoteCode = RemoteCommand::ENTER;
                 break;
+            case 'c':
+            case SDLK_F12:
+                remoteCode = RemoteCommand::SCREENSHOT;
+                break;
             case 'p':
                 saveScreenshotPng(myDisplay, "./screenshot.png", window, renderer);
                 break;

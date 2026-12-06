@@ -12,8 +12,11 @@
 #endif
 
 #include <StringUtil/StringUtil.hpp>
+#include <chrono>
+#include <condition_variable>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <mutex>
 
 #include "Communications/BackgroundSync.hpp"
 #include "Communications/FileTransfer.hpp"
@@ -32,6 +35,7 @@
 #include "Storage/CrashReportWriter.hpp"
 #include "Storage/LocalStore.hpp"
 #include "Storage/PreferencesStore.hpp"
+#include "Storage/ScreenshotStore.hpp"
 #include "Storage/SolDrm.hpp"
 #include "UI/ChargingScreen.hpp"
 #include "UI/OverTempScreen.hpp"
@@ -141,6 +145,50 @@ WiFi wiFi(telemetry, prefs);
 
 DirectCommand directCommand(usbSerial, fileSystem, powerManager);
 FileTransfer fileTransferListener(fileSystem, localStore, usbSerial, directCommand);
+ScreenshotStore screenshotStore(fileSystem);
+
+auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSize) -> bool {
+    auto *uiQueue = DispatchGetUiQueue(false);
+    if (uiQueue == nullptr) {
+        return false;
+    }
+    if (uiQueue->isInQueue()) {
+        return rootUi.captureScreenshot(savedFilename, savedSize);
+    }
+    struct SyncState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        bool ok = false;
+        std::string filename;
+        size_t size = 0;
+    };
+    auto state = std::make_shared<SyncState>();
+    uiQueue->dispatch([state]() {
+        std::string name;
+        size_t sz = 0;
+        const bool ok = rootUi.captureScreenshot(&name, &sz);
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->ok = ok;
+            state->filename = std::move(name);
+            state->size = sz;
+            state->done = true;
+        }
+        state->cv.notify_one();
+    });
+    std::unique_lock<std::mutex> lock(state->mutex);
+    if (!state->cv.wait_for(lock, std::chrono::seconds(5), [&state]() { return state->done; })) {
+        return false;
+    }
+    if (savedFilename != nullptr) {
+        *savedFilename = state->filename;
+    }
+    if (savedSize != nullptr) {
+        *savedSize = state->size;
+    }
+    return state->ok;
+}
 
 bool bootCompleted = false;
 
@@ -517,6 +565,8 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     }
 #endif
 
+    rootUi.setScreenshotStore(&screenshotStore);
+
 #if CONFIG_USE_BLE_SERVER_IMPROV
     // NOTE(john): It might make sense at some point to consolidate everything
     // as one service. However keeping these services separate for now allows us
@@ -661,6 +711,8 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     GoodBootTimer();
 
     bootCompleted = true;
+
+    screenshotStore.registerCommands(directCommand, CaptureScreenshotFromBackground);
 
     // The following commands can run after app_main has completed
     directCommand.addCommandHandler([](const std::string &command, const std::string &payload,
