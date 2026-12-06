@@ -44,6 +44,10 @@ public:
 
     auto buffer() -> std::unique_ptr<uint8_t[]> & override { return buffer_; };
 
+    [[nodiscard]] auto copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
+                                                  uint16_t &outWidth, uint16_t &outHeight) const
+        -> bool override;
+
     auto getSkipSignalling() -> bool override { return skipSignalling_; };
 
     void setSkipSignalling(bool skip) override { skipSignalling_ = skip; };

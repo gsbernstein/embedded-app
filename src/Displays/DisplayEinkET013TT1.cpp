@@ -369,4 +369,22 @@ void DisplayEinkET013TT1::sendCurrentScreenToSerial(bool screenshot) const {
     sendBufferToSerial(buffer, screenshot);
 };
 
+auto DisplayEinkET013TT1::copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
+                                                     uint16_t &outWidth, uint16_t &outHeight) const
+    -> bool {
+    const uint8_t *src = driver_.getBuffer();
+    if (src == nullptr) {
+        return false;
+    }
+    outWidth = CONFIG_DISPLAY_WIDTH;
+    outHeight = CONFIG_DISPLAY_HEIGHT;
+    const size_t totalPixels = static_cast<size_t>(outWidth) * outHeight;
+    outPixels.resize(totalPixels);
+    for (size_t i = 0; i < totalPixels; i++) {
+        const uint8_t bit = (src[i >> 3] >> (7 - (i & 7))) & 0x01;
+        outPixels[i] = bit != 0 ? 0xFF : 0x00;
+    }
+    return true;
+}
+
 #endif

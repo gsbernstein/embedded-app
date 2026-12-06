@@ -12,11 +12,16 @@
 #endif
 
 #include <StringUtil/StringUtil.hpp>
+#include <chrono>
+#include <condition_variable>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <mutex>
 
 #include "Communications/BackgroundSync.hpp"
+#include "Communications/DeviceAuth.hpp"
 #include "Communications/FileTransfer.hpp"
+#include "Communications/ScreenshotProtocol.hpp"
 #include "Communications/WiFi.hpp"
 #include "Inputs/RemoteInput.hpp"
 #include "Misc/Battery.hpp"
@@ -32,6 +37,7 @@
 #include "Storage/CrashReportWriter.hpp"
 #include "Storage/LocalStore.hpp"
 #include "Storage/PreferencesStore.hpp"
+#include "Storage/ScreenshotStore.hpp"
 #include "Storage/SolDrm.hpp"
 #include "UI/ChargingScreen.hpp"
 #include "UI/OverTempScreen.hpp"
@@ -92,6 +98,7 @@ PreferencesStore prefs;
 #endif
 
 #if CONFIG_USE_BLE_SERVER_SETTINGS
+#include "Communications/BLEManagement.hpp"
 #include "Communications/BLESettings.hpp"
 BLESettings bleSettings(&prefs);
 #endif
@@ -141,6 +148,67 @@ WiFi wiFi(telemetry, prefs);
 
 DirectCommand directCommand(usbSerial, fileSystem, powerManager);
 FileTransfer fileTransferListener(fileSystem, localStore, usbSerial, directCommand);
+DeviceAuth deviceAuth(prefs);
+ScreenshotStore screenshotStore(fileSystem);
+
+auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSize) -> bool {
+    auto *uiQueue = DispatchGetUiQueue(false);
+    if (uiQueue == nullptr) {
+        return false;
+    }
+    if (uiQueue->isInQueue()) {
+        return rootUi.captureScreenshot(savedFilename, savedSize);
+    }
+    struct SyncState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        bool ok = false;
+        std::string filename;
+        size_t size = 0;
+    };
+    auto state = std::make_shared<SyncState>();
+    uiQueue->dispatch([state]() {
+        std::string name;
+        size_t sz = 0;
+        const bool ok = rootUi.captureScreenshot(&name, &sz);
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->ok = ok;
+            state->filename = std::move(name);
+            state->size = sz;
+            state->done = true;
+        }
+        state->cv.notify_one();
+    });
+    std::unique_lock<std::mutex> lock(state->mutex);
+    if (!state->cv.wait_for(lock, std::chrono::seconds(5), [&state]() { return state->done; })) {
+        return false;
+    }
+    if (savedFilename != nullptr) {
+        *savedFilename = state->filename;
+    }
+    if (savedSize != nullptr) {
+        *savedSize = state->size;
+    }
+    return state->ok;
+}
+
+ScreenshotProtocol screenshotProtocol(
+    deviceAuth, screenshotStore,
+    []() {
+    return ScreenshotProtocol::DeviceInfo{
+        .serial = GetSerialNumber(),
+        .version = SemanticVersionString(),
+        .git = GitVersionString(),
+        .freeSpace = fileSystem.getFreeSpace(),
+    };
+    },
+    CaptureScreenshotFromBackground);
+
+#if CONFIG_USE_BLE_SERVER_SETTINGS
+BLEManagement bleManagement(screenshotProtocol);
+#endif
 
 bool bootCompleted = false;
 
@@ -507,6 +575,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
 
 #if CONFIG_USE_BLE_SERVER_SETTINGS
     bleSettings.configureCharacteristics(sindarinService);
+    bleManagement.configureCharacteristics(sindarinService);
 #if CONFIG_USE_TURN_TOUCH_REMOTE
     bleSettings.attachTTRemoteInput(&ttRemoteInput);
 #endif
@@ -516,6 +585,8 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
         bootErrors.push_back({.type = BootError::Type::BLESindarin});
     }
 #endif
+
+    rootUi.setScreenshotStore(&screenshotStore);
 
 #if CONFIG_USE_BLE_SERVER_IMPROV
     // NOTE(john): It might make sense at some point to consolidate everything
@@ -645,8 +716,9 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
                     compileTime.empty()
                         ? StringFormat("Updated firmware to\n%s\n\nPress any button to continue",
                                        GitVersionString())
-                        : StringFormat("Updated firmware to\n%s\n%s\n\nPress any button to continue",
-                                       GitVersionString(), compileTime.c_str());
+                        : StringFormat(
+                              "Updated firmware to\n%s\n%s\n\nPress any button to continue",
+                              GitVersionString(), compileTime.c_str());
                 rootUi.showTemporaryMessage(
                     msg, []() { prefs.justUpdatedFirmware.set(false); },
                     TEMP_MSG_DURATION_NO_CLOSE);
@@ -660,6 +732,9 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     GoodBootTimer();
 
     bootCompleted = true;
+
+    deviceAuth.registerCommands(directCommand);
+    screenshotStore.registerCommands(directCommand, CaptureScreenshotFromBackground);
 
     // The following commands can run after app_main has completed
     directCommand.addCommandHandler([](const std::string &command, const std::string &payload,
@@ -700,6 +775,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
             return true;
         } else if (command == "SCREENSHOT") {
             myDisplay.sendCurrentScreenToSerial(true);
+            return true;
         } else if (command == "GRID") {
             txLine(command);
             DispatchGetUiQueue()->dispatch([]() {

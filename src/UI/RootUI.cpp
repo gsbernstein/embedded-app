@@ -28,6 +28,7 @@
 #endif
 #include "Storage/LocalStore.hpp"
 #include "Storage/SFileUnzipperStream.hpp"
+#include "Storage/ScreenshotStore.hpp"
 #include "UI/AboutScreen.hpp"
 #include "UI/AlignmentScreen.hpp"
 #include "UI/AppDownloadScreen.hpp"
@@ -141,7 +142,29 @@ void RootUI::render(DisplaySystem &display) {
     }
 };
 
+auto RootUI::captureScreenshot(std::string *savedFilename, size_t *savedSize) -> bool {
+    if (screenshotStore_ == nullptr) {
+        return false;
+    }
+    time_t timestamp = 0;
+    if (SolClock::getInstance().isValidTime()) {
+        timestamp = SolClock::getInstance().getEpochTime();
+    }
+    return screenshotStore_->capture(display_, savedFilename, timestamp, savedSize);
+}
+
 void RootUI::processCommand(RemoteCommand command) {
+    if (command == RemoteCommand::SCREENSHOT) {
+        if (screenshotPopupActive_ || screenStack_.empty()) {
+            return;
+        }
+        const bool ok = captureScreenshot();
+        screenshotPopupActive_ = true;
+        showTemporaryMessage(
+            ok ? "Screenshot saved" : "Screenshot failed",
+            [this]() { screenshotPopupActive_ = false; }, 1200);
+        return;
+    }
     if (!screenStack_.empty()) {
         currentScreen()->processCommand(command);
     }

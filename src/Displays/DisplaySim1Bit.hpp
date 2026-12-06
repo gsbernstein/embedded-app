@@ -53,6 +53,10 @@ public:
         return (buffer_[byteIndex] >> (7 - bitIndex)) & 0x01;
     };
 
+    [[nodiscard]] auto copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
+                                                  uint16_t &outWidth, uint16_t &outHeight) const
+        -> bool override;
+
     auto getSkipSignalling() -> bool override { return skipSignalling_; };
 
     void setSkipSignalling(bool skip) override { skipSignalling_ = skip; };

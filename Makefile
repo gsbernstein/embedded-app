@@ -131,6 +131,10 @@ test-accept: test-build
 test-content-sync: test-build
 	./test/CatchTests/build/tests '[content-sync]'
 
+.PHONY: test-screenshots
+test-screenshots: test-build
+	./test/CatchTests/build/tests '[screenshots]'
+
 .PHONY: test-lldb
 test-lldb: test-build
 	lldb ./test/CatchTests/build/tests
@@ -269,4 +273,10 @@ publish-firmware:
 		--build \
 		--target "$(PUBLISH_TARGET)" \
 		$(if $(RELEASE_NOTES),--release-notes "$(RELEASE_NOTES)") \
+		$(if $(filter 1 true yes,$(DRY_RUN)),--dry-run,--push)
+
+.PHONY: publish-web
+publish-web:
+	python3 scripts/publish_firmware.py \
+		--web-only \
 		$(if $(filter 1 true yes,$(DRY_RUN)),--dry-run,--push)
