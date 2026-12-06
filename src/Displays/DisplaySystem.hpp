@@ -134,6 +134,7 @@ public:
     [[nodiscard]] virtual auto stereoEnabled() const -> bool { return false; }
     // Direct drawing to the given eye's frame buffer. Has no effect unless stereo is enabled.
     virtual void setDrawEye(ScreenSide eye) {}
+    [[nodiscard]] virtual auto drawEye() const -> ScreenSide { return ScreenSide::Left; }
 
     // Calls `draw` once per eye with that eye's frame buffer selected, or once with
     // ScreenSide::Both when stereo is not enabled.

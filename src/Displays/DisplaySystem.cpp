@@ -285,7 +285,7 @@ void DisplaySystem::drawPBM(int16_t x, int16_t y, RendererStream &stream) {
 }
 
 void DisplaySystem::clearScreen() {
-    fillScreen(bg);
+    clearFrameBuffer();
     updateDisplay();
 }
 
@@ -294,11 +294,12 @@ void DisplaySystem::drawForEachEye(const std::function<void(ScreenSide eye)> &dr
         draw(ScreenSide::Both);
         return;
     }
+    ScreenSide previousEye = drawEye();
     for (auto eye : {ScreenSide::Left, ScreenSide::Right}) {
         setDrawEye(eye);
         draw(eye);
     }
-    setDrawEye(ScreenSide::Left);
+    setDrawEye(previousEye);
 }
 
 auto DisplaySystem::eyeShift(ScreenSide eye, int disparity) -> int16_t {

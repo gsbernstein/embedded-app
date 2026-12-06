@@ -56,6 +56,11 @@ public:
     auto setStereoEnabled(bool enabled) -> bool override;
     [[nodiscard]] auto stereoEnabled() const -> bool override { return rightCanvas_.has_value(); }
     void setDrawEye(ScreenSide eye) override;
+    [[nodiscard]] auto drawEye() const -> ScreenSide override {
+        return (rightCanvas_.has_value() && drawCanvas_ == &rightCanvas_.value())
+                   ? ScreenSide::Right
+                   : ScreenSide::Left;
+    }
 #if !SIMULATOR
     [[nodiscard]] auto frameBufferMemoryReport() const -> std::string;
 #endif
