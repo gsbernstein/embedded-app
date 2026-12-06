@@ -211,7 +211,7 @@ void FirmwareUpdateScreen::render(DisplaySystem &display) {
         checkmarkViews_[2]->setHidden(true);
         checkmarkViews_[3]->setHidden(true);
         cancelView_.setText("Press \ue000 to dismiss");
-        auto compileTime = AppCompileTimeString();
+        auto compileTime = AppCompileTimeLocalString();
         if (!compileTime.empty()) {
             showPopup(StringFormat("Already up to date\n\n%s\n%s", GitVersionString(),
                                    compileTime.c_str()));
