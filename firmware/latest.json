@@ -1,0 +1,11 @@
+{
+  "latest_glasses_firmware": {
+    "version": "release/v1.6.0-31-g5bbe420b",
+    "app_sha256": "13ee8c0b08aef36899f15087fe512e7c1c53cd616b9191bae8fca0291430eff4",
+    "compile_time": "2026-12-07T22:22:28",
+    "url": "https://gsbernstein.github.io/embedded-app/firmware/latest.bin",
+    "file_size": 3509328,
+    "md5_hash": "330551a559ccbfb792774e99cce544fa",
+    "release_notes": "Add in-app screenshots and wireless BLE web viewer"
+  }
+}
