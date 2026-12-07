@@ -188,7 +188,8 @@ void TTRemoteInput::scanForPairedDevice() {
             build = build.substr(4);
         }
         auto comparison = SemVerCompareVersions(build, "0.2.99");
-        // Treat an unparseable build the same as an unknown one: revert to active scan
+        // The cutoff is always valid, so Invalid here means the stored build is
+        // unparseable; treat it as older than any valid version and revert to active scan.
         if (comparison == SemVerComparison::LessThan || comparison == SemVerComparison::Invalid) {
             log_i("Using active scan for PT build %s", build.c_str());
             useActiveScan = true;

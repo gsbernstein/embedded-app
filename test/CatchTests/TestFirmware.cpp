@@ -119,6 +119,16 @@ TEST_CASE("Firmware isNewerThan compares hash and compileTime with SemVer fallba
     legacy.version = "1.6.1";
     REQUIRE(legacy.isNewerThan("1.6.0", shaA, "2026-12-05T12:00:00"));
     REQUIRE_FALSE(legacy.isNewerThan("1.6.1", shaA, "2026-12-05T12:00:00"));
+
+    // An unparseable running version is older than any valid upstream version
+    REQUIRE(fw.isNewerThan("v1.6.0-unparseable", shaA, ""));
+    REQUIRE(fw.isNewerThan("", shaA, ""));
+
+    // An unparseable upstream version is never treated as an update
+    Firmware badUpstream;
+    badUpstream.version = "1.6.0..";
+    REQUIRE_FALSE(badUpstream.isNewerThan("1.5.0", shaA, ""));
+    REQUIRE_FALSE(badUpstream.isNewerThan("v1.6.0-unparseable", shaA, ""));
 }
 
 TEST_CASE("SindarinAPI firmware URL strategy", "[firmware]") {

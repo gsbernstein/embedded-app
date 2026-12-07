@@ -50,3 +50,16 @@ TEST_CASE("Test SemVer with malformed versions", "[semver]") {
     REQUIRE(SemVerCompareVersions("01.02", "1.2") == SemVerComparison::EqualTo);
     REQUIRE(SemVerCompareVersions("1.02", "1.3") == SemVerComparison::LessThan);
 }
+
+TEST_CASE("Test SemVerIsValid", "[semver]") {
+    REQUIRE(SemVerIsValid("1.0.0"));
+    REQUIRE(SemVerIsValid("0.2.99"));
+    REQUIRE(SemVerIsValid("01.02"));
+    REQUIRE_FALSE(SemVerIsValid(""));
+    REQUIRE_FALSE(SemVerIsValid("1..2"));
+    REQUIRE_FALSE(SemVerIsValid(".1.0"));
+    REQUIRE_FALSE(SemVerIsValid("1.0."));
+    REQUIRE_FALSE(SemVerIsValid("99999999999999999999.0"));
+    REQUIRE_FALSE(SemVerIsValid("v1.0"));
+    REQUIRE_FALSE(SemVerIsValid("asdf"));
+}

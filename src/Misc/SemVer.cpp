@@ -83,3 +83,8 @@ auto SemVerCompareVersions(const std::string &version1, const std::string &versi
 
     return SemVerComparison::EqualTo;
 }
+
+auto SemVerIsValid(const std::string &version) -> bool {
+    // A well-formed version compares equal to itself; a malformed one is Invalid.
+    return SemVerCompareVersions(version, version) != SemVerComparison::Invalid;
+}
