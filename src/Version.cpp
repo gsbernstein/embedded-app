@@ -13,7 +13,14 @@ char versionString[16] = "\0";
 auto GitVersionString() -> const char * { return esp_app_get_description()->version; }
 
 auto ExtractVersion(const std::string &input) -> std::string {
-    std::size_t start = input.find("release/v") + 9; // 9 is length of "release/v"
+    const auto found = input.find("release/v");
+    if (found == std::string::npos) {
+        // Without the "release/v" prefix there is nothing to strip; treat the whole
+        // string as the version. (Blindly adding 9 to npos would wrap to 8 and make
+        // substr() throw std::out_of_range for short inputs.)
+        return input;
+    }
+    std::size_t start = found + 9; // 9 is length of "release/v"
     std::size_t end = input.find('-', start);
 
     // If no dash is found, use the end of the string
