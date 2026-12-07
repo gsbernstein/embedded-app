@@ -8,13 +8,10 @@ auto Firmware::isNewerThan(const std::string &runningVersion, const std::string 
         !runningCompileTime.empty()) {
         return appSha256 != runningSha256 && compileTime > runningCompileTime;
     }
-    auto comparison = SemVerCompareVersions(version, runningVersion);
-    if (comparison == SemVerComparison::Invalid) {
-        // Treat an unparseable running version as older than any valid upstream version,
-        // but never treat an unparseable upstream version as an update.
-        return SemVerIsValid(version);
-    }
-    return comparison == SemVerComparison::GreaterThan;
+    // SemVerCompareVersions orders a malformed running version below any valid
+    // upstream version, and returns Invalid (not GreaterThan) when the upstream
+    // version itself is malformed.
+    return SemVerCompareVersions(version, runningVersion) == SemVerComparison::GreaterThan;
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming) - ArduinoJson requires this name
