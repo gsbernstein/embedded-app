@@ -8,13 +8,17 @@
 namespace {
 
 // Parse a single dotted version segment without throwing. Returns false for empty
-// segments (e.g. "1..2", "1.", ".1") and values that overflow a signed int.
+// segments (e.g. "1..2"), non-digit characters, and values that overflow a signed
+// int.
 auto parseSegment(const std::string &segment) -> bool {
     if (segment.empty()) {
         return false;
     }
     int64_t value = 0;
     for (char c : segment) {
+        if (c < '0' || c > '9') {
+            return false;
+        }
         value = value * 10 + (c - '0');
         if (value > static_cast<int64_t>(std::numeric_limits<int>::max())) {
             return false;
@@ -23,8 +27,8 @@ auto parseSegment(const std::string &segment) -> bool {
     return true;
 }
 
-// Split a validated "digits and periods only" string into its numeric segments.
-// Returns false if any segment is empty or overflows, in which case `out` is cleared.
+// Split a version string into its numeric segments. Returns false if any segment is
+// empty, contains non-digits, or overflows, in which case `out` is cleared.
 auto splitVersion(const std::string &version, std::vector<int> &out) -> bool {
     out.clear();
     size_t start = 0;
@@ -51,22 +55,23 @@ auto splitVersion(const std::string &version, std::vector<int> &out) -> bool {
 
 auto SemVerCompareVersions(const std::string &version1, const std::string &version2)
     -> SemVerComparison {
-    // If either version is empty, it is considered invalid
-    if (version1.empty() || version2.empty()) {
-        return SemVerComparison::Invalid;
-    }
-    // If it has non numeric or period characters it's invalid
-    if (version1.find_first_not_of("0123456789.") != std::string::npos ||
-        version2.find_first_not_of("0123456789.") != std::string::npos) {
-        return SemVerComparison::Invalid;
-    }
-
     // Split the version strings into individual parts. Malformed versions (empty
-    // segments such as "1..2", or values too large for an int) are reported as
-    // invalid rather than crashing on a failed std::stoi conversion.
+    // segments such as "1..2", non-numeric characters, or values too large for an
+    // int) cannot be ordered by value.
     std::vector<int> parts1, parts2;
-    if (!splitVersion(version1, parts1) || !splitVersion(version2, parts2)) {
+    const bool valid1 = splitVersion(version1, parts1);
+    const bool valid2 = splitVersion(version2, parts2);
+
+    if (!valid1 && !valid2) {
+        // Two malformed versions cannot be ordered against each other
         return SemVerComparison::Invalid;
+    }
+    // A malformed version is older than any valid version
+    if (!valid1) {
+        return SemVerComparison::LessThan;
+    }
+    if (!valid2) {
+        return SemVerComparison::GreaterThan;
     }
 
     // Compare each part of the versions
@@ -82,9 +87,4 @@ auto SemVerCompareVersions(const std::string &version1, const std::string &versi
     }
 
     return SemVerComparison::EqualTo;
-}
-
-auto SemVerIsValid(const std::string &version) -> bool {
-    // A well-formed version compares equal to itself; a malformed one is Invalid.
-    return SemVerCompareVersions(version, version) != SemVerComparison::Invalid;
 }
