@@ -41,13 +41,13 @@ public:
 
         firmwareVersionView_.setText(buildString);
 
-        auto ptBatteryPct = PreferencesStore::lastPageTurnerBattery;
         auto ptBuild = prefs_.lastPageTurnerBuild.get().value_or("Unknown build");
-        auto ptBattery = StringFormat("Remote Firmware: %s", ptBuild.c_str());
-        auto ptBuildString = StringFormat("Remote Battery: %d%%", ptBatteryPct);
+        auto ptBuildString = StringFormat("Remote Firmware: %s", ptBuild.c_str());
+        auto ptBatteryPct = PreferencesStore::lastPageTurnerBattery;
+        auto ptBatteryString = StringFormat("Remote Battery: %d%%", ptBatteryPct);
 
-        remoteFirmwareVersionView_.setText(ptBattery);
-        remoteBatteryView_.setText(ptBuildString);
+        remoteFirmwareVersionView_.setText(ptBuildString);
+        remoteBatteryView_.setText(ptBatteryString);
 
         auto userEmail = prefs_.userEmail.get();
         if (userEmail.has_value() && !userEmail.value().empty()) {
