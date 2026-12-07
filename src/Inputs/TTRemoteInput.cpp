@@ -187,7 +187,9 @@ void TTRemoteInput::scanForPairedDevice() {
         if (build.find("DFU-") == 0) {
             build = build.substr(4);
         }
-        if (SemVerCompareVersions(build, "0.2.99") == SemVerComparison::LessThan) {
+        auto comparison = SemVerCompareVersions(build, "0.2.99");
+        // Treat an unparseable build the same as an unknown one: revert to active scan
+        if (comparison == SemVerComparison::LessThan || comparison == SemVerComparison::Invalid) {
             log_i("Using active scan for PT build %s", build.c_str());
             useActiveScan = true;
         }
