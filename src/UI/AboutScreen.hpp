@@ -30,10 +30,11 @@ public:
         auto serialStr = StringFormat("Serial Number: %s", GetSerialNumber().c_str());
         serialNumberView_.setText(serialStr);
 
+        auto firmwareString = FormatReaderFirmwareString(GitVersionString());
 #ifdef GITHASH
-        std::string buildString = StringFormat("Reader Firmware:  %s", SemanticVersionString());
+        std::string buildString = StringFormat("Reader Firmware:  %s", firmwareString.c_str());
 #else
-        std::string buildString = StringFormat("Reader Firmware: %s", SemanticVersionString());
+        std::string buildString = StringFormat("Reader Firmware: %s", firmwareString.c_str());
 #endif
 
         auto wifiMac = StringFormat("WiFi MAC: %s", GetMacAddress().c_str());

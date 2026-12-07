@@ -26,6 +26,11 @@ auto SemanticVersionString() -> const char *;
 
 auto ExtractVersion(const std::string &input) -> std::string;
 
+// Formats the reader firmware version for display. An exact release-tag build
+// shows its semantic version; a custom build (post-tag commit, dirty tree, or
+// untagged) shows "custom" followed by its git describe string.
+auto FormatReaderFirmwareString(const std::string &gitVersion) -> std::string;
+
 auto FormatAppSha256(const uint8_t sha256[32]) -> std::string;
 
 auto AppElfSha256String() -> std::string;

@@ -38,6 +38,26 @@ auto SemanticVersionString() -> const char * {
     return versionString;
 }
 
+auto FormatReaderFirmwareString(const std::string &gitVersion) -> std::string {
+    // An exact release-tag build's describe output is exactly "release/v" plus the
+    // semantic version; anything else is a custom build
+    const auto semver = ExtractVersion(gitVersion);
+    if (!semver.empty() && gitVersion == "release/v" + semver) {
+        return semver;
+    }
+    if (gitVersion.empty()) {
+        return "custom";
+    }
+    // Identify custom builds by their git hash. `git describe` appends "-g<hash>"
+    // for post-tag builds and falls back to the bare hash when no tag is
+    // reachable; keep just the hash so narrow displays don't truncate it away.
+    const auto hashPos = gitVersion.rfind("-g");
+    if (hashPos != std::string::npos && hashPos + 2 < gitVersion.size()) {
+        return "custom (" + gitVersion.substr(hashPos + 2) + ")";
+    }
+    return "custom (" + gitVersion + ")";
+}
+
 auto FormatAppSha256(const uint8_t sha256[32]) -> std::string {
     if (sha256 == nullptr) {
         return "";
