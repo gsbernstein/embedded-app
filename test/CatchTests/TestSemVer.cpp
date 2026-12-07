@@ -32,3 +32,21 @@ TEST_CASE("Test SemVer with v prefix", "[semver]") {
     REQUIRE(SemVerCompareVersions("v1.5.0", "v1.5.0.99") == SemVerComparison::Invalid);
     REQUIRE(SemVerCompareVersions("v1.5.0.99.1", "v1.5.1") == SemVerComparison::Invalid);
 }
+
+TEST_CASE("Test SemVer with malformed versions", "[semver]") {
+    // Empty segments must be reported as Invalid, not crash on a failed stoi conversion
+    REQUIRE(SemVerCompareVersions("1..2", "1.0.0") == SemVerComparison::Invalid);
+    REQUIRE(SemVerCompareVersions("1.0.0", "1..2") == SemVerComparison::Invalid);
+    REQUIRE(SemVerCompareVersions(".1.0", "1.0.0") == SemVerComparison::Invalid);
+    REQUIRE(SemVerCompareVersions("1.0.0", ".1.0") == SemVerComparison::Invalid);
+    REQUIRE(SemVerCompareVersions("1.0.", "1.0.0") == SemVerComparison::Invalid);
+    REQUIRE(SemVerCompareVersions(".", "1.0.0") == SemVerComparison::Invalid);
+
+    // Segments that overflow a signed int must be Invalid, not throw std::out_of_range
+    REQUIRE(SemVerCompareVersions("99999999999999999999.0", "1.0.0") == SemVerComparison::Invalid);
+    REQUIRE(SemVerCompareVersions("1.0.0", "99999999999999999999.0") == SemVerComparison::Invalid);
+
+    // Well-formed versions with leading zeros still parse and compare correctly
+    REQUIRE(SemVerCompareVersions("01.02", "1.2") == SemVerComparison::EqualTo);
+    REQUIRE(SemVerCompareVersions("1.02", "1.3") == SemVerComparison::LessThan);
+}
