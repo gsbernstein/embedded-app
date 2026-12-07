@@ -1,6 +1,53 @@
 #include "SemVer.hpp"
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <vector>
+
+namespace {
+
+// Parse a single dotted version segment without throwing. Returns false for empty
+// segments (e.g. "1..2", "1.", ".1") and values that overflow a signed int.
+auto parseSegment(const std::string &segment) -> bool {
+    if (segment.empty()) {
+        return false;
+    }
+    int64_t value = 0;
+    for (char c : segment) {
+        value = value * 10 + (c - '0');
+        if (value > static_cast<int64_t>(std::numeric_limits<int>::max())) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Split a validated "digits and periods only" string into its numeric segments.
+// Returns false if any segment is empty or overflows, in which case `out` is cleared.
+auto splitVersion(const std::string &version, std::vector<int> &out) -> bool {
+    out.clear();
+    size_t start = 0;
+    while (true) {
+        size_t end = version.find('.', start);
+        if (end == std::string::npos) {
+            end = version.size();
+        }
+        const auto segment = version.substr(start, end - start);
+        if (!parseSegment(segment)) {
+            out.clear();
+            return false;
+        }
+        out.push_back(std::stoi(segment));
+        start = end + 1;
+        if (end == version.size()) {
+            break;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 auto SemVerCompareVersions(const std::string &version1, const std::string &version2)
     -> SemVerComparison {
@@ -14,30 +61,12 @@ auto SemVerCompareVersions(const std::string &version1, const std::string &versi
         return SemVerComparison::Invalid;
     }
 
-    // Split the version strings into individual parts
+    // Split the version strings into individual parts. Malformed versions (empty
+    // segments such as "1..2", or values too large for an int) are reported as
+    // invalid rather than crashing on a failed std::stoi conversion.
     std::vector<int> parts1, parts2;
-    size_t pos1 = 0, pos2 = 0;
-    while (pos1 < version1.size() || pos2 < version2.size()) {
-        size_t end1 = version1.find_first_of('.', pos1);
-        size_t end2 = version2.find_first_of('.', pos2);
-        if (end1 == std::string::npos) {
-            end1 = version1.size();
-        }
-        if (end2 == std::string::npos) {
-            end2 = version2.size();
-        }
-        if (pos1 < version1.size()) {
-            parts1.push_back(std::stoi(version1.substr(pos1, end1 - pos1)));
-        } else {
-            parts1.push_back(0);
-        }
-        if (pos2 < version2.size()) {
-            parts2.push_back(std::stoi(version2.substr(pos2, end2 - pos2)));
-        } else {
-            parts2.push_back(0);
-        }
-        pos1 = end1 + 1;
-        pos2 = end2 + 1;
+    if (!splitVersion(version1, parts1) || !splitVersion(version2, parts2)) {
+        return SemVerComparison::Invalid;
     }
 
     // Compare each part of the versions
@@ -53,4 +82,9 @@ auto SemVerCompareVersions(const std::string &version1, const std::string &versi
     }
 
     return SemVerComparison::EqualTo;
+}
+
+auto SemVerIsValid(const std::string &version) -> bool {
+    // A well-formed version compares equal to itself; a malformed one is Invalid.
+    return SemVerCompareVersions(version, version) != SemVerComparison::Invalid;
 }
