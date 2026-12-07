@@ -178,7 +178,7 @@ void TTRemoteInput::scanForNewDevice() {
 }
 
 void TTRemoteInput::scanForPairedDevice() {
-    // PT build 0.2.0 and earlier only support active scanning, which is less power efficient
+    // PT builds before 0.3.0 only support active scanning, which is less power efficient
     bool useActiveScan = false;
     auto ptBuild = prefs_.lastPageTurnerBuild.get();
     if (ptBuild.has_value()) {
@@ -188,7 +188,7 @@ void TTRemoteInput::scanForPairedDevice() {
             build = build.substr(4);
         }
         // An unparseable stored build sorts below the cutoff, selecting active scan
-        if (SemVerCompareVersions(build, "0.2.99") == SemVerComparison::LessThan) {
+        if (SemVerCompareVersions(build, "0.3.0") == SemVerComparison::LessThan) {
             log_i("Using active scan for PT build %s", build.c_str());
             useActiveScan = true;
         }
