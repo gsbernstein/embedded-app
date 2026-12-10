@@ -51,6 +51,11 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
         back();
     };
 
+    auto onBookmarkToggle = [this]() {
+        inBookmark_ = !inBookmark_;
+        writeOutBookmarkUpdate();
+    };
+
     auto popupNavigationFactory = [this, onMainMenu]() -> MenuItemSharedPtrVector {
         auto menuItems = std::make_shared<MenuItemVector>();
 
@@ -197,8 +202,18 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
         return menuItems;
     };
 
-    auto popupContextFactory = [this]() -> MenuItemSharedPtrVector {
+    auto popupContextFactory = [this, onBookmarkToggle]() -> MenuItemSharedPtrVector {
         auto menuItems = std::make_shared<MenuItemVector>();
+
+        auto menuItem =
+            std::make_shared<MenuItemSingleLine>("Bookmark", [this, onBookmarkToggle]() {
+                onBookmarkToggle();
+                display_.clearDisplay();
+                this->setCurrentScreen(nullptr);
+                setNeedsRerender();
+            });
+
+        menuItems->emplace_back(menuItem);
 
         if (renderer_.getCurrentPlace()->isFor(DocType::EPUB)) {
             menuItems->emplace_back(std::make_shared<MenuItemSingleLine>("History", [this]() {
@@ -215,7 +230,7 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
             log_d("Not an EPub, so no history");
         }
 
-        auto menuItem = std::make_shared<MenuItemSingleLine>("Back to Text", [this]() {
+        menuItem = std::make_shared<MenuItemSingleLine>("Back to Text", [this]() {
             display_.clearDisplay();
             this->setCurrentScreen(nullptr);
             setNeedsRerender();

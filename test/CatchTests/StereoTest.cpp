@@ -827,7 +827,7 @@ TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo]
     popup->processCommand(RemoteCommand::RIGHT);
     screen->render(*display);
     CHECK(popup->getCurrentTabTitle() == "Popup");
-    CHECK_FALSE(popup->isMenuIDInTab("Popup", "Bookmark"));
+    CHECK(popup->isMenuIDInTab("Popup", "Bookmark"));
     CHECK_FALSE(popup->isMenuIDInTab("Popup", "Autopilot"));
     CHECK_FALSE(popup->isMenuIDInTab("Popup", "Ask AI"));
     CHECK_FALSE(popup->isMenuIDInTab("Popup", "Summary"));
