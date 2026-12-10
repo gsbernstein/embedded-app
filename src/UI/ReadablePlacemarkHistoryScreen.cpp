@@ -77,31 +77,12 @@ void ReadablePlacemarkHistoryScreen::loadMenuItems() {
         return;
     }
 
-    // Load a map of chapter href to title and accumulated offset
     auto epubFile =
         std::dynamic_pointer_cast<EPubFileRendererStream>(renderer_.getStream())->epubFile;
-    std::unordered_map<SpiramString, std::string> chapterHrefToTitle;
-    std::unordered_map<SpiramString, int> chapterHrefToOffset;
-    for (const EPubTocChapter &chapter : epubFile->getToc()) {
-        SpiramString href = chapter.href;
-        if (chapter.title.empty()) {
-            // Use book title if chapter title is empty
-            chapterHrefToTitle[href] = readable_->title;
-        } else {
-            chapterHrefToTitle[href] = chapter.title;
-        }
-        chapterHrefToOffset[href] = chapter.epubOffset;
-    }
+    const auto &toc = epubFile->getToc();
 
     const UserReadablePlacemarkHistory *recentPlacemark = nullptr;
     for (const auto &placemark : placemarkHistory) {
-        // log_d("Placemark: %s", placemark.ePubPlace->getHRef().c_str());
-        auto chapterTitle = chapterHrefToTitle[SpiramString(placemark.ePubPlace->getHRef())];
-        if (chapterTitle.empty()) {
-            log_d("Placemark not found in TOC, using readable title: %s",
-                  placemark.ePubPlace->getHRef().c_str());
-            chapterTitle = readable_->title;
-        }
         // Compare individual offset+href, since the operator== overload also uses the date, which
         // we don't care about here
         if (recentPlacemark != nullptr &&
@@ -110,15 +91,30 @@ void ReadablePlacemarkHistoryScreen::loadMenuItems() {
             // Don't repeat the same placemark
             continue;
         }
+        std::string chapterTitle;
+        uint32_t pageOffset = placemark.ePubPlace->getOffset();
+        auto chapterIdx = epubFile->getChapterIdx(placemark.ePubPlace->getHRef());
+        if (chapterIdx >= 0 && static_cast<size_t>(chapterIdx) < toc.size()) {
+            const auto &chapter = toc[chapterIdx];
+            if (!chapter.title.empty()) {
+                chapterTitle = chapter.title;
+            }
+            auto spineIdx = renderer_.getStreamPlace(placemark.ePubPlace).getSpineIdx();
+            auto previousSpineOffset = epubFile->getOffsetPreviousSpineItemsInChapter(spineIdx);
+            pageOffset =
+                chapter.epubOffset + previousSpineOffset + placemark.ePubPlace->getOffset();
+        } else {
+            log_d("Placemark not found in TOC, using readable title: %s",
+                  placemark.ePubPlace->getHRef().c_str());
+        }
+        if (chapterTitle.empty()) {
+            chapterTitle = std::string(readable_->title);
+        }
         addMenuItem(std::make_shared<MenuItemTOC>(
-            chapterTitle,
-            Commify(
-                SOL_PAGE_NUMBER(chapterHrefToOffset[SpiramString(placemark.ePubPlace->getHRef())] +
-                                placemark.ePubPlace->getOffset())),
-            [this, placemark]() {
-            // Set readable's placemark to selected placemark history
-            setPlacemark(placemark.ePubPlace);
-            back();
+            chapterTitle, Commify(SOL_PAGE_NUMBER(pageOffset)), [this, placemark]() {
+                // Set readable's placemark to selected placemark history
+                setPlacemark(placemark.ePubPlace);
+                back();
             }));
         recentPlacemark = &placemark;
     }
