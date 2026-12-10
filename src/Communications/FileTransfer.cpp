@@ -74,7 +74,9 @@ void FileTransfer::handleFileLSCommand(const std::string &command, const std::st
         }
 
         // get rid of the trailing space at the end (or / for dir)
-        fileListingString.pop_back();
+        if (!fileListingString.empty()) {
+            fileListingString.pop_back();
+        }
 
         txLine(command + " " + payload + " " + fileListingString);
     } else {
