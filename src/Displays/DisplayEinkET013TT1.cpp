@@ -155,7 +155,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
         }
         break;
     case FULL:
-        firstPartialTime_ = 0;
         numPartials_ = 0;
         if (altUpdateType != UNSPECIFIED) {
             switch (altUpdateType) {
@@ -180,15 +179,12 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
         }
         break;
-    case PARTIAL:
-        if (!forceRefreshType_ && (((numPartials_ > 2) && (Millis() - firstPartialTime_ < 5000)) ||
-                                   (numPartials_ > 10) || (au4Count_ > 50))) {
+    case PARTIAL: {
+        constexpr uint16_t MAX_PARTIAL_REFRESHES = 50;
+        if (!forceRefreshType_ && ((numPartials_ >= MAX_PARTIAL_REFRESHES) || (au4Count_ > 50))) {
             fullRefreshNext_ = true;
         }
         if (!fullRefreshNext_) {
-            if (firstPartialTime_ == 0) {
-                firstPartialTime_ = Millis();
-            }
             numPartials_++;
 
             if (getInversion()) {
@@ -221,11 +217,11 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             }
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
             au4Count_ = 0;
         }
         break;
+    }
     case FAST:
         if (!fullRefreshNext_) {
             if (getInversion()) {
@@ -237,7 +233,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             }
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
@@ -280,7 +275,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             au4Count_++;
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
@@ -289,7 +283,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             driverUpdate(PARTIAL_REFRESH_ORIGINAL, 0, BC_WAVEFORM_NONE, screen);
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, 0, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
@@ -304,7 +297,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             }
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
