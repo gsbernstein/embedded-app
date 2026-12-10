@@ -42,6 +42,11 @@ public:
     void clearDisplay() override { fullRefreshNext_ = true; };
 
     void clearFrameBuffer() override { fillScreen(bg); };
+
+    void setMaxPartialRefreshes(uint16_t maxPartials) override;
+    [[nodiscard]] auto maxPartialRefreshes() const -> uint16_t override {
+        return maxPartialRefreshes_;
+    }
 #if !SIMULATOR
     [[nodiscard]] auto frameBufferMemoryReport() const -> std::string;
 #endif
@@ -96,4 +101,5 @@ protected:
     bool fullRefreshNext_ = false;
     uint16_t au4Count_ = 0;
     uint16_t numPartials_ = 0;
+    uint16_t maxPartialRefreshes_ = DEFAULT_MAX_PARTIAL_REFRESHES;
 };

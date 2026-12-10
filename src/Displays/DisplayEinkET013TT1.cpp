@@ -180,8 +180,7 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
         }
         break;
     case PARTIAL: {
-        constexpr uint16_t MAX_PARTIAL_REFRESHES = 50;
-        if (!forceRefreshType_ && ((numPartials_ >= MAX_PARTIAL_REFRESHES) || (au4Count_ > 50))) {
+        if (!forceRefreshType_ && ((numPartials_ >= maxPartialRefreshes_) || (au4Count_ > 50))) {
             fullRefreshNext_ = true;
         }
         if (!fullRefreshNext_) {
@@ -354,6 +353,10 @@ void DisplayEinkET013TT1::sendBufferToSerial(const uint8_t *buffer, bool screens
     USBSerial::getInstance().txSendLine(*prefix);
     USBSerial::getInstance().txSendData(buffer, byteSize);
     USBSerial::getInstance().txSendLine("");
+}
+
+void DisplayEinkET013TT1::setMaxPartialRefreshes(uint16_t maxPartials) {
+    maxPartialRefreshes_ = std::max<uint16_t>(1, maxPartials);
 }
 
 void DisplayEinkET013TT1::sendCurrentScreenToSerial(bool screenshot) const {

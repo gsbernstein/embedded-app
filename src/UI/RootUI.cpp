@@ -181,6 +181,13 @@ void RootUI::showTemporaryMessage(const std::string &msg, const std::function<vo
 void RootUI::setup(LocalStore &localStore, FileSystem &fileSystem,
                    LightingController &lightingController) {
 
+    display_.setMaxPartialRefreshes(
+        static_cast<uint16_t>(std::max(1, prefs_.maxPartialRefreshes.get().value_or(
+                                              DisplaySystem::DEFAULT_MAX_PARTIAL_REFRESHES))));
+
+    display_.setMaxPartialRefreshes(static_cast<uint16_t>(std::max(
+        1, prefs_.maxPartialRefreshes.get().value_or(DisplaySystem::DEFAULT_MAX_PARTIAL_REFRESHES))));
+
     auto lastMagReading = power_.getLastMagReading();
 
     HEAP_PROFILE_START(rootUILogBootData);
