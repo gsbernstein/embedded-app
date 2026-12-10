@@ -35,6 +35,7 @@ const els = {
     captureBtn: document.getElementById("capture-btn"),
     refreshShotsBtn: document.getElementById("refresh-shots-btn"),
     loadAllBtn: document.getElementById("load-all-btn"),
+    downloadAllBtn: document.getElementById("download-all-btn"),
     deleteAllBtn: document.getElementById("delete-all-btn"),
     transferBar: document.getElementById("transfer-bar"),
     transferLabel: document.getElementById("transfer-label"),
@@ -60,6 +61,7 @@ const state = {
     zoom: 2,
     toastTimer: null,
     autoLoadToken: 0,
+    downloadingAll: false,
 };
 
 function showToast(message, isError = false) {
@@ -727,6 +729,7 @@ function setConnectionUI(mode) {
     els.captureBtn.disabled = !connected;
     els.refreshShotsBtn.disabled = !connected;
     els.loadAllBtn.disabled = !connected;
+    els.downloadAllBtn.disabled = !connected;
     els.deleteAllBtn.disabled = !connected;
 
     els.connBadge.classList.remove("badge-usb", "badge-ble");
@@ -892,6 +895,133 @@ async function loadAllShotsSequentially() {
         if (!shot.url) {
             await loadSingleShot(shot);
         }
+    }
+}
+
+// --- Minimal store-only ZIP builder (no external dependency) ---
+// PNG payloads are already compressed, so ZIP "store" mode is the right
+// tradeoff: tiny code, no JSZip, works offline when served from the device.
+
+const crc32Table = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) {
+            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        }
+        table[i] = c >>> 0;
+    }
+    return table;
+})();
+
+function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+        c = crc32Table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+}
+
+function buildStoreZip(entries) {
+    // entries: [{ name, data: Uint8Array }]
+    const encoder = new TextEncoder();
+    const now = new Date();
+    const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (Math.floor(now.getSeconds() / 2));
+    const dosDate = ((Math.max(0, now.getFullYear() - 1980)) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+
+    const chunks = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const entry of entries) {
+        const nameBytes = encoder.encode(entry.name);
+        const data = entry.data;
+        const sum = crc32(data);
+
+        const local = new DataView(new ArrayBuffer(30));
+        local.setUint32(0, 0x04034b50, true); // local file header signature
+        local.setUint16(4, 20, true); // version needed to extract
+        local.setUint16(6, 0x0800, true); // flag: UTF-8 filenames
+        local.setUint16(8, 0, true); // method: store
+        local.setUint16(10, dosTime, true);
+        local.setUint16(12, dosDate, true);
+        local.setUint32(14, sum, true);
+        local.setUint32(18, data.length, true); // compressed size
+        local.setUint32(22, data.length, true); // uncompressed size
+        local.setUint16(26, nameBytes.length, true);
+        local.setUint16(28, 0, true); // extra length
+        chunks.push(new Uint8Array(local.buffer), nameBytes, data);
+
+        const dir = new DataView(new ArrayBuffer(46));
+        dir.setUint32(0, 0x02014b50, true); // central directory signature
+        dir.setUint16(4, 20, true); // version made by
+        dir.setUint16(6, 20, true); // version needed
+        dir.setUint16(8, 0x0800, true); // flag: UTF-8 filenames
+        dir.setUint16(10, 0, true); // method: store
+        dir.setUint16(12, dosTime, true);
+        dir.setUint16(14, dosDate, true);
+        dir.setUint32(16, sum, true);
+        dir.setUint32(20, data.length, true);
+        dir.setUint32(24, data.length, true);
+        dir.setUint16(28, nameBytes.length, true);
+        // extra/comment lengths, disk number, internal/external attrs stay 0
+        dir.setUint32(42, offset, true); // relative offset of local header
+        centralParts.push(new Uint8Array(dir.buffer), nameBytes);
+
+        offset += 30 + nameBytes.length + data.length;
+    }
+
+    const centralSize = centralParts.reduce((n, part) => n + part.length, 0);
+    const eocd = new DataView(new ArrayBuffer(22));
+    eocd.setUint32(0, 0x06054b50, true); // end of central directory signature
+    eocd.setUint16(8, entries.length, true); // entries on this disk
+    eocd.setUint16(10, entries.length, true); // total entries
+    eocd.setUint32(12, centralSize, true);
+    eocd.setUint32(16, offset, true);
+    chunks.push(...centralParts, new Uint8Array(eocd.buffer));
+
+    return new Blob(chunks, { type: "application/zip" });
+}
+
+async function downloadAllShotsAsZip() {
+    if (!state.transport || state.shots.length === 0 || state.downloadingAll) return;
+    state.downloadingAll = true;
+    els.downloadAllBtn.disabled = true;
+    els.transferBar.classList.remove("hidden");
+    els.transferFill.style.width = "0%";
+    const entries = [];
+    let failed = 0;
+    try {
+        for (let i = 0; i < state.shots.length; i++) {
+            if (!state.transport) break; // disconnected mid-download
+            const shot = state.shots[i];
+            els.transferLabel.textContent = `Saving ${shot.name} (${i + 1}/${state.shots.length})…`;
+            try {
+                // Reuse already-loaded blobs when available so Download All
+                // doesn't re-fetch everything over a slow BLE link.
+                const blob = shot.blob || (await state.transport.getScreenshot(shot.name));
+                entries.push({ name: shot.name, data: new Uint8Array(await blob.arrayBuffer()) });
+            } catch (err) {
+                failed++;
+                showToast(`Failed to fetch ${shot.name}: ${err.message}`, true);
+            }
+            els.transferFill.style.width = `${Math.round(((i + 1) / state.shots.length) * 100)}%`;
+        }
+        if (entries.length > 0) {
+            const now = new Date();
+            const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+            downloadBlob(buildStoreZip(entries), `sol-reader-screenshots-${stamp}.zip`);
+            showToast(
+                `Saved ${entries.length} screenshot${entries.length === 1 ? "" : "s"} to ZIP${failed ? ` (${failed} failed)` : ""}`,
+                failed > 0
+            );
+        } else if (failed > 0) {
+            showToast(`Download failed for all ${failed} screenshots`, true);
+        }
+    } finally {
+        state.downloadingAll = false;
+        els.downloadAllBtn.disabled = !state.transport;
+        els.transferBar.classList.add("hidden");
     }
 }
 
@@ -1191,6 +1321,7 @@ els.refreshShotsBtn.addEventListener("click", async () => {
 });
 
 els.loadAllBtn.addEventListener("click", loadAllShotsSequentially);
+els.downloadAllBtn.addEventListener("click", downloadAllShotsAsZip);
 
 els.deleteAllBtn.addEventListener("click", async () => {
     if (!state.transport || state.shots.length === 0) return;
