@@ -22,6 +22,7 @@
 #include "Communications/FileTransfer.hpp"
 #include "Communications/WiFi.hpp"
 #include "Inputs/RemoteInput.hpp"
+#include "Inputs/SimultaneousPressDetector.hpp"
 #include "Misc/Battery.hpp"
 #include "Misc/BootError.hpp"
 #include "Misc/BootLoopDetection.hpp"
@@ -146,6 +147,11 @@ WiFi wiFi(telemetry, prefs);
 DirectCommand directCommand(usbSerial, fileSystem, powerManager);
 FileTransfer fileTransferListener(fileSystem, localStore, usbSerial, directCommand);
 ScreenshotStore screenshotStore(fileSystem);
+#if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
+// Some remotes send Left+Right as separate presses instead of a combined
+// multi-button code; this synthesizes the screenshot shortcut for them.
+SimultaneousPressDetector simultaneousPressDetector;
+#endif
 
 auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSize) -> bool {
     auto *uiQueue = DispatchGetUiQueue(false);
@@ -201,6 +207,18 @@ void UIInnerLoop(RemoteCommand command) {
     powerManager.userActivity();
     rootUi.loop(command);
 }
+
+#if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
+auto deliverRemoteCommand(RemoteCommand command) -> void {
+    DispatchGetUiQueue()->dispatch([command]() {
+        if (bootCompleted) {
+            UIInnerLoop(command);
+        } else {
+            log_w("Ignoring user input until boot completes");
+        }
+    });
+}
+#endif
 
 // Task for all periodic things that need to run ~1Hz. Polling tasks should be grouped here so that
 // they all complete in a tight loop, thus maximizing sleep time.
@@ -526,14 +544,16 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     }
 
 #if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
+    // The detector holds the first press of a potential Left+Right chord:
+    // feed() returns NONE while a press is held and SCREENSHOT when the chord
+    // completes, so no navigation event sneaks in ahead of the screenshot.
+    // Held lone presses are delivered by the flush-timer callback.
+    simultaneousPressDetector.setHeldPressCallback(&deliverRemoteCommand);
     auto remoteCallback = [](RemoteCommand command) {
-        DispatchGetUiQueue()->dispatch([command]() {
-            if (bootCompleted) {
-                UIInnerLoop(command);
-            } else {
-                log_w("Ignoring user input until boot completes");
-            }
-        });
+        command = simultaneousPressDetector.feed(command, static_cast<uint32_t>(Millis()));
+        if (command != RemoteCommand::NONE) {
+            deliverRemoteCommand(command);
+        }
     };
 #endif
 

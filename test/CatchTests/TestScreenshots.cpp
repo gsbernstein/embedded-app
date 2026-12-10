@@ -12,6 +12,7 @@
 
 #include "DisplayUtil.hpp"
 #include "Inputs/RemoteInput.hpp"
+#include "Inputs/SimultaneousPressDetector.hpp"
 #include "Inputs/TurnTouch.hpp"
 #include "Storage/PosixFileSystem.hpp"
 #include "Storage/PreferencesStore.hpp"
@@ -50,6 +51,53 @@ TEST_CASE("Screenshot remote input button mappings", "[screenshots]") {
     REQUIRE(DecodePageTurner(PT_C_HOLD) == RemoteCommand::ENTER);
 
     REQUIRE(std::string(CodeToString(RemoteCommand::SCREENSHOT)) == "Screenshot");
+}
+
+TEST_CASE("Simultaneous Left+Right press synthesis", "[screenshots]") {
+    SimultaneousPressDetector detector;
+
+    // Non-Left/Right commands pass through untouched, including combined
+    // multi-button codes from remotes that send them.
+    REQUIRE(detector.feed(RemoteCommand::SCREENSHOT, 1000) == RemoteCommand::SCREENSHOT);
+    REQUIRE(detector.feed(RemoteCommand::UP, 1000) == RemoteCommand::UP);
+
+    // A lone Left is held (not delivered right away) and flushed exactly once
+    // when its chord window expires.
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 2000) == RemoteCommand::NONE);
+    REQUIRE(detector.flush(2000 + SimultaneousPressDetector::PRESS_WINDOW_MS - 1) ==
+            RemoteCommand::NONE);
+    REQUIRE(detector.flush(2000 + SimultaneousPressDetector::PRESS_WINDOW_MS) ==
+            RemoteCommand::LEFT);
+    REQUIRE(detector.flush(99999) == RemoteCommand::NONE);
+
+    // Near-simultaneous Left+Right consumes both presses and emits SCREENSHOT
+    // exactly once — no stray navigation event sneaks through.
+    REQUIRE(detector.feed(RemoteCommand::RIGHT, 5000) == RemoteCommand::NONE);
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 5001) == RemoteCommand::SCREENSHOT);
+    // The chord cleared the hold; a later flush finds nothing.
+    REQUIRE(detector.flush(999999) == RemoteCommand::NONE);
+
+    // Presses beyond the window don't pair: the stale hold is delivered and
+    // the new press starts a fresh window.
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 10000) == RemoteCommand::NONE);
+    REQUIRE(detector.feed(RemoteCommand::RIGHT, 10000 + SimultaneousPressDetector::PRESS_WINDOW_MS +
+                                                    1) == RemoteCommand::LEFT);
+    REQUIRE(detector.flush(10000 + 2 * SimultaneousPressDetector::PRESS_WINDOW_MS + 1) ==
+            RemoteCommand::RIGHT);
+
+    // Rapid same-button repeats don't starve: each held press is delivered in
+    // order.
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 20000) == RemoteCommand::NONE);
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 20100) == RemoteCommand::LEFT);
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 20200) == RemoteCommand::LEFT);
+    REQUIRE(detector.flush(20200 + SimultaneousPressDetector::PRESS_WINDOW_MS) ==
+            RemoteCommand::LEFT);
+
+    // Exactly at the window boundary still chords.
+    REQUIRE(detector.feed(RemoteCommand::RIGHT, 30000) == RemoteCommand::NONE);
+    REQUIRE(
+        detector.feed(RemoteCommand::LEFT, 30000 + SimultaneousPressDetector::PRESS_WINDOW_MS) ==
+        RemoteCommand::SCREENSHOT);
 }
 
 TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", "[screenshots]") {
