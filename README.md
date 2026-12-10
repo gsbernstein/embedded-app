@@ -132,7 +132,7 @@ Choose −64 to +64 pixels in steps of four; positive values move forward, negat
 (the default). Popup and demo depth is added to this global offset. Shifted edge pixels are
 clipped and exposed edges use the current background color. Stereo Test is the first Debug item.
 
-The in-book Popup tab includes History; Bookmark is hidden for now.
+The in-book Popup tab includes History and Bookmark.
 Style and System omit the page/time footer.
 The trimmed glasses menus are also used by the simulator and tests; there is no legacy-menu
 build switch. Kindle, Ask AI, summaries, Report Page, and article tutorial/sync prompts
