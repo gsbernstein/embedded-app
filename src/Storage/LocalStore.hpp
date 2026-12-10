@@ -135,6 +135,8 @@ public:
     auto recordNavigationJump(const std::shared_ptr<Readable> &readable,
                               const std::shared_ptr<Place> &departure,
                               const std::shared_ptr<Place> &destination) -> bool;
+    auto loadActiveBookmarks(const std::shared_ptr<Readable> &readable,
+                             SpiramVector<std::shared_ptr<EPubPlace>> &bookmarks) const -> bool;
     void resetReadablesPlacemarkChanged(const ReadablesVector &readables);
     void resetReadablesArchivedChanged(const ReadablesVector &readables);
     void resetReadablesBookmarksChanged(const ReadablesVector &readables);

@@ -4,8 +4,9 @@ All the embedded code that runs on the glasses themselves.
 
 ## Reading history
 
-For EPUB books and articles, History is local navigation history. Selecting a destination in
-Contents or History saves the page you are leaving at the top of History, including its exact
+For EPUB books and articles, History is local navigation history. Active bookmarks also appear
+inline under their owning chapter in Contents. Selecting any destination in Contents (chapter or
+bookmark) or History saves the page you are leaving at the top of History, including its exact
 chapter offset. Selecting the current location does not add an entry; normal page turns do not
 add entries either. Returning through History saves the departure page so you can jump back again.
 

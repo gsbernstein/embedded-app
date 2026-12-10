@@ -55,6 +55,8 @@ protected:
     MenuView menuView_;
 
     ArrowLabelView backLabelView_;
+    std::vector<std::shared_ptr<Place>> menuPlaces_;
+    std::vector<size_t> chapterMenuIndices_;
 
     void moveSelection(int delta);
 };

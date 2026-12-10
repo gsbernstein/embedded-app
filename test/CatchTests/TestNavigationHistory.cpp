@@ -2,11 +2,17 @@
 #include <catch_amalgamated.hpp>
 #include <filesystem>
 
+// Allow access to MenuView internals in Contents tests
+#define protected public
+#define private public
 #include "Storage/LocalStore.hpp"
 #include "Storage/PosixFileSystem.hpp"
+#include "UI/Menu/MenuItemTOC.hpp"
 #include "UI/ReadablePlacemarkHistoryScreen.hpp"
 #include "UI/ReadableTableOfContentsScreen.hpp"
 #include "ViewTestCommon.hpp"
+#undef protected
+#undef private
 
 TEST_CASE("Local EPUB navigation history", "[.][navigation-history]") {
     auto pathTemplate = (std::filesystem::temp_directory_path() / "sol-history-XXXXXX").string();
@@ -296,5 +302,110 @@ TEST_CASE("Local EPUB navigation history", "[.][navigation-history]") {
         REQUIRE(history.size() == 2);
         REQUIRE(*history[0] == *b);
         REQUIRE(*history[1] == *a);
+    }
+
+    SECTION("Active bookmarks replay toggle log and deduplicate") {
+        SpiramVector<std::shared_ptr<EPubPlace>> bookmarks;
+        REQUIRE(store.loadActiveBookmarks(readable, bookmarks));
+        REQUIRE(bookmarks.empty());
+
+        REQUIRE(fs.createDir("/bookmarks"));
+        auto file = fs.open(readable->bookmarkFilePath(), FILE_WRITE, true);
+        REQUIRE(file);
+        const std::string logContent =
+            "+ [EPUB;offset:100,href:part1.xhtml] [EPUB;offset:300,href:part1.xhtml]\n"
+            "+ [EPUB;offset:100,href:part1.xhtml] [EPUB;offset:300,href:part1.xhtml]\n"
+            "+ [EPUB;offset:500,href:part2.xhtml] [EPUB;offset:800,href:part2.xhtml]\n"
+            "- [EPUB;offset:450,href:part2.xhtml] [EPUB;offset:750,href:part2.xhtml]\n"
+            "+ [EPUB;offset:512,href:part8_split_002.html] "
+            "[EPUB;offset:700,href:part8_split_002.html]\n";
+        REQUIRE(file.write(reinterpret_cast<const uint8_t *>(logContent.data()),
+                           logContent.size()) == logContent.size());
+        file.close();
+
+        REQUIRE(store.loadActiveBookmarks(readable, bookmarks));
+        REQUIRE(bookmarks.size() == 2);
+        REQUIRE(*bookmarks[0] == EPubPlace(100, "part1.xhtml"));
+        REQUIRE(*bookmarks[1] == EPubPlace(512, "part8_split_002.html"));
+    }
+
+    SECTION("Contents displays active bookmarks inline and records jumps to them") {
+        auto display = createDisplay();
+        PosixFileSystem epubFs("./test/CatchTests/EPubTestData");
+        auto stream =
+            epubFs.newEPubRendererStream("/book/88e192cd-3af3-4c1a-9452-269e85ecbd90.epub", solDrm);
+        REQUIRE(stream);
+        Renderer renderer(*display, display->defaultTextRect(), FontHandle{&fontFace0});
+        renderer.setStream(stream);
+
+        REQUIRE(fs.createDir("/bookmarks"));
+        auto file = fs.open(readable->bookmarkFilePath(), FILE_WRITE, true);
+        REQUIRE(file);
+        const std::string logContent =
+            "+ [EPUB;offset:512,href:part8_split_002.html] "
+            "[EPUB;offset:700,href:part8_split_002.html]\n"
+            "+ [EPUB;offset:256,href:part8_split_000.html] "
+            "[EPUB;offset:400,href:part8_split_000.html]\n"
+            "+ [EPUB;offset:1000,href:part1.xhtml] [EPUB;offset:1200,href:part1.xhtml]\n";
+        REQUIRE(file.write(reinterpret_cast<const uint8_t *>(logContent.data()),
+                           logContent.size()) == logContent.size());
+        file.close();
+
+        auto departure = std::make_shared<EPubPlace>(42, "part2.xhtml");
+        readable->place = departure;
+        renderer.setCurrentPlace(departure);
+
+        ReadableTableOfContentsScreen contents(prefs, readable, renderer, *display, telemetry,
+                                               store);
+        contents.loadMenuItems();
+
+        const auto toc = stream->epubFile->getToc();
+        const auto &items = contents.menuView_.menuItems_;
+        REQUIRE(items.size() == toc.size() + 3);
+
+        auto chapter1Bm = std::dynamic_pointer_cast<MenuItemTOC>(items[3]);
+        REQUIRE(chapter1Bm != nullptr);
+        REQUIRE(chapter1Bm->title() == "  Bookmark");
+        REQUIRE(chapter1Bm->place() == Commify(SOL_PAGE_NUMBER(toc[2].epubOffset + 1000)));
+
+        auto chapter2Item = std::dynamic_pointer_cast<MenuItemTOC>(items[4]);
+        REQUIRE(chapter2Item != nullptr);
+        REQUIRE(chapter2Item->title() == "Chapter 2");
+
+        auto chapter9Item = std::dynamic_pointer_cast<MenuItemTOC>(items[11]);
+        REQUIRE(chapter9Item != nullptr);
+        REQUIRE(chapter9Item->title() == "Chapter 9");
+
+        auto ch9BmFirst = std::dynamic_pointer_cast<MenuItemTOC>(items[12]);
+        auto ch9BmSplit = std::dynamic_pointer_cast<MenuItemTOC>(items[13]);
+        REQUIRE(ch9BmFirst != nullptr);
+        REQUIRE(ch9BmSplit != nullptr);
+        REQUIRE(ch9BmFirst->title() == "  Bookmark");
+        REQUIRE(ch9BmFirst->place() == Commify(SOL_PAGE_NUMBER(toc[10].epubOffset + 256)));
+
+        auto splitPlace = std::make_shared<EPubPlace>(512, "part8_split_002.html");
+        auto splitSpineIdx = renderer.getStreamPlace(splitPlace).getSpineIdx();
+        auto previousSpineOffset =
+            stream->epubFile->getOffsetPreviousSpineItemsInChapter(splitSpineIdx);
+        REQUIRE(previousSpineOffset > 0);
+        REQUIRE(ch9BmSplit->title() == "  Bookmark");
+        REQUIRE(ch9BmSplit->place() ==
+                Commify(SOL_PAGE_NUMBER(toc[10].epubOffset + previousSpineOffset + 512)));
+
+        contents.setNearestChapterSelection(splitPlace);
+        REQUIRE(contents.menuView_.getSelectedIndex() == 11);
+
+        contents.processCommand(RemoteCommand::DOWN);
+        contents.processCommand(RemoteCommand::DOWN);
+        REQUIRE(contents.menuView_.getSelectedIndex() == 13);
+
+        bool returned = false;
+        contents.setBackCallback([&returned]() { returned = true; });
+        contents.processCommand(RemoteCommand::ENTER);
+        REQUIRE(returned);
+        REQUIRE(*readable->place == *splitPlace);
+        REQUIRE(store.loadNavigationHistory(readable, history));
+        REQUIRE(history.size() == 1);
+        REQUIRE(*history.front() == *departure);
     }
 }
