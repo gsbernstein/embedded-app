@@ -713,10 +713,11 @@ auto LocalStore::recordNavigationJump(const std::shared_ptr<Readable> &readable,
     if (!loadNavigationHistory(readable, history)) {
         return false;
     }
-    history.erase(std::remove_if(history.begin(), history.end(),
-                                 [&source, &target](const auto &place) {
+    history.erase(std::remove_if(
+                      history.begin(), history.end(),
+                      [&source, &target](const auto &place) {
         return *place == *source || *place == *target;
-    }),
+                      }),
                   history.end());
     history.insert(history.begin(),
                    std::make_shared<EPubPlace>(source->getOffset(), source->getHRef()));
@@ -756,9 +757,37 @@ auto LocalStore::recordNavigationJump(const std::shared_ptr<Readable> &readable,
         log_e("Failed to write navigation history: %s", readable->uuid.c_str());
         return false;
     }
-    if (file.close() != 0 || !fileSystem.rename(temporaryPath, path)) {
+    if (file.close() != 0) {
+        log_e("Failed to close navigation history: %s", readable->uuid.c_str());
+        return false;
+    }
+    if (fileSystem.rename(temporaryPath, path)) {
+        return true;
+    }
+    // Backends like FATFS reject renaming over an existing destination.
+    // Move the existing file aside to a backup path first so it can be restored on failure.
+    if (!fileSystem.exists(path)) {
         log_e("Failed to replace navigation history: %s", readable->uuid.c_str());
         return false;
+    }
+    const auto backupPath = path + ".bak";
+    if (fileSystem.exists(backupPath) && !fileSystem.remove(backupPath)) {
+        log_e("Failed to clear stale navigation history backup: %s", backupPath.c_str());
+        return false;
+    }
+    if (!fileSystem.rename(path, backupPath)) {
+        log_e("Failed to back up navigation history: %s", readable->uuid.c_str());
+        return false;
+    }
+    if (!fileSystem.rename(temporaryPath, path)) {
+        log_e("Failed to replace navigation history: %s", readable->uuid.c_str());
+        if (!fileSystem.rename(backupPath, path)) {
+            log_e("Failed to restore navigation history backup: %s", backupPath.c_str());
+        }
+        return false;
+    }
+    if (!fileSystem.remove(backupPath)) {
+        log_w("Failed to remove navigation history backup: %s", backupPath.c_str());
     }
     return true;
 }
@@ -1911,6 +1940,7 @@ void LocalStore::readableFilePurge(const std::shared_ptr<Readable> &readable) {
     fileSystem.remove(readable->placemarkHistoryFilePath());
     fileSystem.remove(readable->navigationHistoryFilePath());
     fileSystem.remove(readable->navigationHistoryFilePath() + ".tmp");
+    fileSystem.remove(readable->navigationHistoryFilePath() + ".bak");
 
     // Also purge placemarks in NVS
     prefs_.readablePlace.remove(readable->shortenedUuid.c_str());

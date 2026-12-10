@@ -200,10 +200,10 @@ TEST_CASE("Local EPUB navigation history", "[.][navigation-history]") {
     SECTION("History is capped at the maximum number of entries") {
         constexpr size_t TOTAL_JUMPS = LocalStore::MAX_NAVIGATION_HISTORY_ENTRIES + 5;
         for (size_t i = 0; i < TOTAL_JUMPS; ++i) {
-            auto from =
-                std::make_shared<EPubPlace>(static_cast<uint32_t>(i + 1), StringFormat("ch-%zu.xhtml", i));
+            auto from = std::make_shared<EPubPlace>(static_cast<uint32_t>(i + 1),
+                                                    StringFormat("ch-%zu.xhtml", i));
             auto to = std::make_shared<EPubPlace>(static_cast<uint32_t>(i + 2),
-                                                StringFormat("ch-%zu.xhtml", i + 1));
+                                                  StringFormat("ch-%zu.xhtml", i + 1));
             REQUIRE(store.recordNavigationJump(readable, from, to));
         }
         REQUIRE(store.loadNavigationHistory(readable, history));
@@ -251,5 +251,50 @@ TEST_CASE("Local EPUB navigation history", "[.][navigation-history]") {
         historyScreen.processCommand(RemoteCommand::ENTER);
         REQUIRE(returned);
         REQUIRE(*readable->place == *seedDeparture);
+    }
+
+    SECTION("FATFS-style rename rejects existing destination and preserves history on failure") {
+        class FatLikePosixFileSystem : public PosixFileSystem {
+        public:
+            using PosixFileSystem::PosixFileSystem;
+            mutable bool failNextTmpToTarget = false;
+
+            auto rename(const std::string &from, const std::string &to) -> bool override {
+                if (exists(to)) {
+                    return false;
+                }
+                if (failNextTmpToTarget && from.size() >= 4 &&
+                    from.compare(from.size() - 4, 4, ".tmp") == 0) {
+                    failNextTmpToTarget = false;
+                    return false;
+                }
+                return PosixFileSystem::rename(from, to);
+            }
+        };
+
+        FatLikePosixFileSystem fatFs(directoryPath.string());
+        LocalStore fatStore(fatFs, prefs, battery, telemetry, solDrm);
+
+        REQUIRE(fatStore.recordNavigationJump(readable, a, b));
+        REQUIRE(fatStore.loadNavigationHistory(readable, history));
+        REQUIRE(history.size() == 1);
+        REQUIRE(*history[0] == *a);
+
+        REQUIRE(fatStore.recordNavigationJump(readable, b, c));
+        REQUIRE_FALSE(fatFs.exists(readable->navigationHistoryFilePath() + ".tmp"));
+        REQUIRE_FALSE(fatFs.exists(readable->navigationHistoryFilePath() + ".bak"));
+        REQUIRE(fatStore.loadNavigationHistory(readable, history));
+        REQUIRE(history.size() == 2);
+        REQUIRE(*history[0] == *b);
+        REQUIRE(*history[1] == *a);
+
+        fatFs.failNextTmpToTarget = true;
+        REQUIRE_FALSE(fatStore.recordNavigationJump(readable, c, a));
+        REQUIRE_FALSE(fatFs.exists(readable->navigationHistoryFilePath() + ".tmp"));
+        REQUIRE_FALSE(fatFs.exists(readable->navigationHistoryFilePath() + ".bak"));
+        REQUIRE(fatStore.loadNavigationHistory(readable, history));
+        REQUIRE(history.size() == 2);
+        REQUIRE(*history[0] == *b);
+        REQUIRE(*history[1] == *a);
     }
 }
