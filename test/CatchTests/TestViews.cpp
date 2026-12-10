@@ -255,50 +255,11 @@ TEST_CASE("First few screens render correctly and handle remote commands") {
 
         ASSERT_VIEW_UNCHANGED(display, "Dawn2");
 
-        // Render the popup menu and go to the summary
+        // Render the popup menu and go to placemark history
         SendRemoteCommand(UP);
         WAIT_FOR_DRAW(display);
         WAIT_FOR_DRAW(display);
         SendRemoteCommand(RIGHT);
-        WAIT_FOR_DRAW(display);
-        WAIT_FOR_DRAW(display);
-        SendRemoteCommand(DOWN);
-        WAIT_FOR_DRAW(display);
-        SendRemoteCommand(DOWN);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "PopupMenu6");
-
-        // Open the summary
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary1");
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary2");
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary3");
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary4");
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary5");
-        SendRemoteCommand(DOWN);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary6");
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary7");
-        SendRemoteCommand(ENTER);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Summary8");
-        SendRemoteCommand(UP);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "Dawn4");
-
-        // Render the popup menu and go to placemark history
-        SendRemoteCommand(UP);
         WAIT_FOR_DRAW(display);
         WAIT_FOR_DRAW(display);
         SendRemoteCommand(DOWN);

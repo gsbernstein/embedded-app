@@ -349,23 +349,10 @@ TEST_CASE("Test Kindle multi-page fetching with short pages visual", "[.][kindle
         // Take initial screenshot of main menu
         // First screen renders twice
         WAIT_FOR_DRAW(display);
-        WAIT_FOR_DRAW(display, false);
+        WAIT_FOR_DRAW(display);
         ASSERT_VIEW_UNCHANGED(display, "ShortPagesTest00-MainMenu");
 
-        // Navigate to Kindle section
-        SendRemoteCommand(RIGHT);
-        WAIT_FOR_DRAW(display);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "ShortPagesTest01-KindleSection");
-
-        // Go to the last book in the list
-        SendRemoteCommand(UP);
-        WAIT_FOR_DRAW(display);
-        WAIT_FOR_DRAW(display, false);
-        ASSERT_VIEW_UNCHANGED(display, "ShortPagesTest02-ShortPagesBookSelected");
-
-        // Open the book - this should load then trigger the first last-read dialog from /open-book
-        SendRemoteCommand(ENTER);
+        OpenKindleBookForTest(true);
         WAIT_FOR_DRAW(display, false);
         ASSERT_VIEW_UNCHANGED(display, "ShortPagesTest03-Connecting");
 

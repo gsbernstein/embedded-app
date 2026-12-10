@@ -25,11 +25,6 @@
 
 #define HOSTNAME "solreader"
 
-// Kconfig leaves disabled bools undefined; default to 0 so it can be used in plain `if` checks
-#ifndef CONFIG_SHOW_STOCK_SOL_UI
-#define CONFIG_SHOW_STOCK_SOL_UI 0
-#endif
-
 #ifndef CONFIG_USE_CUSTOM_FIRMWARE_UPDATE
 #if SIMULATOR
 #define CONFIG_USE_CUSTOM_FIRMWARE_UPDATE 1
