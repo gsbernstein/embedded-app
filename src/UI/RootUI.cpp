@@ -20,7 +20,6 @@
 #include "Misc/PowerManager.hpp"
 #include "Misc/SolClock.hpp"
 #include "Misc/Telemetry.hpp"
-#include "Models/KindleBook.hpp"
 #include "Models/Readable.hpp"
 #if CONFIG_INCLUDE_DEFAULT_CONTENT
 #include "Storage/EPubs/LastQuestion.epub.hpp"
