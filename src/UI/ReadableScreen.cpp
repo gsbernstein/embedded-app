@@ -1073,6 +1073,13 @@ void ReadableScreen::processCommand(RemoteCommand command) {
         return;
     }
 
+    if (command == RemoteCommand::UP && prefs_.altPageAdvance.get().value_or(0) != 0) {
+        lastArrowPress_ = REMOTE_RIGHT;
+        turnPage();
+        setNeedsRerender();
+        return;
+    }
+
     switch (command) {
     case RemoteCommand::LEFT:
         lastArrowPress_ = REMOTE_LEFT;

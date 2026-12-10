@@ -171,6 +171,14 @@ void ExperimentalMenuScreen::populateMenuItems() {
         },
         [this]() -> bool { return this->prefs_.fastTransitions.get().value_or(false); }));
 
+    addMenuItem(std::make_shared<MenuItemCheckable>(
+        "Alt Page Advance",
+        [this]() {
+        prefs_.altPageAdvance.set(prefs_.altPageAdvance.get().value_or(0) == 0 ? 1 : 0);
+        setNeedsRerender();
+        },
+        [this]() -> bool { return prefs_.altPageAdvance.get().value_or(0) != 0; }));
+
     // Helper function to convert 24h to 12h format with AM/PM
     auto formatTime = [](int hour) -> std::string {
         if (hour == -1) {

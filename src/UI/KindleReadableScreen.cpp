@@ -426,6 +426,13 @@ void KindleReadableScreen::processCommand(RemoteCommand command) {
         break;
     case RemoteCommand::BACK:
     case RemoteCommand::UP:
+        if (command == RemoteCommand::UP && prefs_.altPageAdvance.get().value_or(0) != 0 &&
+            (state_ == State::DISPLAY_CONTENT || state_ == State::DISPLAY_PARTIAL_CONTENT)) {
+            navigateNext();
+            break;
+        }
+        showPopupMenu();
+        break;
     case RemoteCommand::DOWN:
         showPopupMenu();
         break;
