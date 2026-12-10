@@ -77,6 +77,11 @@ public:
         assert(0);
         return false;
     }
+    virtual auto rename(const std::string &from, const std::string &to) -> bool {
+        log_e("Abstract");
+        assert(0);
+        return false;
+    }
     virtual auto format() -> bool {
         log_e("Abstract");
         assert(0);

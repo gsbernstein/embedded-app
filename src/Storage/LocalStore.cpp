@@ -658,6 +658,140 @@ auto LocalStore::processReadablePlacemarkHistory(
     return true;
 }
 
+auto LocalStore::loadNavigationHistory(const std::shared_ptr<Readable> &readable,
+                                       SpiramVector<std::shared_ptr<EPubPlace>> &history) const
+    -> bool {
+    history.clear();
+    const auto path = readable->navigationHistoryFilePath();
+    if (!fileSystem.exists(path)) {
+        return true;
+    }
+    auto file = fileSystem.open(path, FILE_READ);
+    if (!file) {
+        log_e("Failed to open navigation history: %s", path.c_str());
+        return false;
+    }
+    defer { file.close(); };
+    auto doc = std::make_unique<SpiRamJsonDocument>(file.size() * 8 + 2048);
+    auto error = deserializeJson(*doc, file);
+    if (error || !doc->is<JsonArray>()) {
+        log_e("Invalid navigation history in %s: %s", path.c_str(), error.c_str());
+        return false;
+    }
+    for (const auto &entry : doc->as<JsonArray>()) {
+        if (!entry["chapter"].is<const char *>() || !entry["offset"].is<uint32_t>()) {
+            log_e("Invalid navigation history entry in %s", path.c_str());
+            history.clear();
+            return false;
+        }
+        auto href = entry["chapter"].as<std::string>();
+        if (href.empty() || href == "null") {
+            log_e("Invalid navigation history chapter in %s", path.c_str());
+            history.clear();
+            return false;
+        }
+        history.emplace_back(std::make_shared<EPubPlace>(entry["offset"].as<uint32_t>(), href));
+    }
+    return true;
+}
+
+auto LocalStore::recordNavigationJump(const std::shared_ptr<Readable> &readable,
+                                      const std::shared_ptr<Place> &departure,
+                                      const std::shared_ptr<Place> &destination) -> bool {
+    auto source = std::dynamic_pointer_cast<EPubPlace>(departure);
+    auto target = std::dynamic_pointer_cast<EPubPlace>(destination);
+    if (!source || !target || source->getHRef().empty() || target->getHRef().empty() ||
+        source->isZero() || target->isZero()) {
+        log_e("Cannot record navigation jump with invalid EPUB positions");
+        return false;
+    }
+    if (*source == *target) {
+        return true;
+    }
+
+    SpiramVector<std::shared_ptr<EPubPlace>> history;
+    if (!loadNavigationHistory(readable, history)) {
+        return false;
+    }
+    history.erase(std::remove_if(
+                      history.begin(), history.end(),
+                      [&source, &target](const auto &place) {
+        return *place == *source || *place == *target;
+                      }),
+                  history.end());
+    history.insert(history.begin(),
+                   std::make_shared<EPubPlace>(source->getOffset(), source->getHRef()));
+    if (history.size() > MAX_NAVIGATION_HISTORY_ENTRIES) {
+        history.resize(MAX_NAVIGATION_HISTORY_ENTRIES);
+    }
+
+    size_t capacity = 1024;
+    for (const auto &place : history) {
+        capacity += place->getHRef().size() + 256;
+    }
+    auto doc = std::make_unique<SpiRamJsonDocument>(capacity);
+    auto array = doc->to<JsonArray>();
+    for (const auto &place : history) {
+        auto entry = array.createNestedObject();
+        entry["chapter"] = place->getHRef();
+        entry["offset"] = place->getOffset();
+    }
+    if (doc->overflowed() || !fileSystem.createDir("/navigation_history")) {
+        log_e("Failed to prepare navigation history for %s", readable->uuid.c_str());
+        return false;
+    }
+    const auto path = readable->navigationHistoryFilePath();
+    const auto temporaryPath = path + ".tmp";
+    auto file = fileSystem.open(temporaryPath, FILE_WRITE, true);
+    if (!file) {
+        log_e("Failed to open navigation history for writing: %s", readable->uuid.c_str());
+        return false;
+    }
+    defer {
+        file.close();
+        if (fileSystem.exists(temporaryPath) && !fileSystem.remove(temporaryPath)) {
+            log_e("Failed to remove temporary navigation history: %s", temporaryPath.c_str());
+        }
+    };
+    if (serializeJson(*doc, file) != measureJson(*doc) || file.flush() != 0) {
+        log_e("Failed to write navigation history: %s", readable->uuid.c_str());
+        return false;
+    }
+    if (file.close() != 0) {
+        log_e("Failed to close navigation history: %s", readable->uuid.c_str());
+        return false;
+    }
+    if (fileSystem.rename(temporaryPath, path)) {
+        return true;
+    }
+    // Backends like FATFS reject renaming over an existing destination.
+    // Move the existing file aside to a backup path first so it can be restored on failure.
+    if (!fileSystem.exists(path)) {
+        log_e("Failed to replace navigation history: %s", readable->uuid.c_str());
+        return false;
+    }
+    const auto backupPath = path + ".bak";
+    if (fileSystem.exists(backupPath) && !fileSystem.remove(backupPath)) {
+        log_e("Failed to clear stale navigation history backup: %s", backupPath.c_str());
+        return false;
+    }
+    if (!fileSystem.rename(path, backupPath)) {
+        log_e("Failed to back up navigation history: %s", readable->uuid.c_str());
+        return false;
+    }
+    if (!fileSystem.rename(temporaryPath, path)) {
+        log_e("Failed to replace navigation history: %s", readable->uuid.c_str());
+        if (!fileSystem.rename(backupPath, path)) {
+            log_e("Failed to restore navigation history backup: %s", backupPath.c_str());
+        }
+        return false;
+    }
+    if (!fileSystem.remove(backupPath)) {
+        log_w("Failed to remove navigation history backup: %s", backupPath.c_str());
+    }
+    return true;
+}
+
 void LocalStore::resetReadablesPlacemarkChanged(const ReadablesVector &readables) {
     auto modelType = this->readablesModelType(const_cast<ReadablesVector &>(readables));
 
@@ -1275,11 +1409,6 @@ auto LocalStore::processReadables(const ReadablesVector &readables,
                   userReadable.partialChapterSummary->ePubPlace->str().c_str());
         }
 
-        if (processReadablePlacemarkHistory(userReadable.readable, userReadable.placemarkHistory)) {
-            log_i("Placemark history for %s updated to %zu histories",
-                  userReadable.readable->title.c_str(), userReadable.placemarkHistory.size());
-        }
-
         auto unchanged = isReadableUnchanged(readables, userReadable.readable, true);
         if (userReadable.isArchived) {
             log_i("Readable \"%s\" is archived, will delete", userReadable.readable->title.c_str());
@@ -1809,6 +1938,9 @@ void LocalStore::readableFilePurge(const std::shared_ptr<Readable> &readable) {
 
     fileSystem.remove(readable->bookmarkFilePath());
     fileSystem.remove(readable->placemarkHistoryFilePath());
+    fileSystem.remove(readable->navigationHistoryFilePath());
+    fileSystem.remove(readable->navigationHistoryFilePath() + ".tmp");
+    fileSystem.remove(readable->navigationHistoryFilePath() + ".bak");
 
     // Also purge placemarks in NVS
     prefs_.readablePlace.remove(readable->shortenedUuid.c_str());

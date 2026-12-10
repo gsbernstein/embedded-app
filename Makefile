@@ -119,6 +119,7 @@ test: test-build
 	./test/CatchTests/build/tests
 	./test/CatchTests/build/tests '[epub]'
 	./test/CatchTests/build/tests '[content-sync]'
+	./test/CatchTests/build/tests '[navigation-history]'
 	./test/CatchTests/build/tests '[telemetry]'
 	./test/CatchTests/build/tests '[kindle]'
 	./test/CatchTests/build/tests '[kindle-short-pages]'

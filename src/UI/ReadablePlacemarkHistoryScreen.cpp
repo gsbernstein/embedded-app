@@ -3,6 +3,8 @@
 #include <EPubFile/EPubToc.hpp>
 #include <StringUtil/StringUtil.hpp>
 
+#include "UI/RootUI.hpp"
+
 void ReadablePlacemarkHistoryScreen::moveSelection(int delta) {
     auto newPage = menuView_.moveSelection(delta);
     if (newPage) {
@@ -68,61 +70,62 @@ void ReadablePlacemarkHistoryScreen::processCommand(RemoteCommand command) {
     }
 }
 
-void ReadablePlacemarkHistoryScreen::loadMenuItems() {
+auto ReadablePlacemarkHistoryScreen::loadMenuItems() -> bool {
     menuView_.resetMenuItems();
-    auto placemarkHistory = UserReadablePlacemarkHistory::loadForReadable(fileSystem_, readable_);
-    if (placemarkHistory.empty()) {
-        log_e("Failed to load placemark history");
-        back();
-        return;
+    SpiramVector<std::shared_ptr<EPubPlace>> history;
+    if (!localStore_.loadNavigationHistory(readable_, history)) {
+        RootUI::getInstance().showTemporaryMessage("Unable to load navigation history.");
+        return false;
+    }
+    if (history.empty()) {
+        RootUI::getInstance().showTemporaryMessage("No navigation history yet.");
+        return false;
     }
 
     auto epubFile =
         std::dynamic_pointer_cast<EPubFileRendererStream>(renderer_.getStream())->epubFile;
     const auto &toc = epubFile->getToc();
 
-    const UserReadablePlacemarkHistory *recentPlacemark = nullptr;
-    for (const auto &placemark : placemarkHistory) {
-        // Compare individual offset+href, since the operator== overload also uses the date, which
-        // we don't care about here
-        if (recentPlacemark != nullptr &&
-            placemark.ePubPlace->getOffset() == recentPlacemark->ePubPlace->getOffset() &&
-            placemark.ePubPlace->getHRef() == recentPlacemark->ePubPlace->getHRef()) {
-            // Don't repeat the same placemark
+    bool addedItem = false;
+    for (const auto &place : history) {
+        if (*place == *renderer_.getCurrentPlace()) {
             continue;
         }
         std::string chapterTitle;
-        uint32_t pageOffset = placemark.ePubPlace->getOffset();
-        auto chapterIdx = epubFile->getChapterIdx(placemark.ePubPlace->getHRef());
+        uint32_t pageOffset = place->getOffset();
+        auto chapterIdx = epubFile->getChapterIdx(place->getHRef());
         if (chapterIdx >= 0 && static_cast<size_t>(chapterIdx) < toc.size()) {
             const auto &chapter = toc[chapterIdx];
             if (!chapter.title.empty()) {
                 chapterTitle = chapter.title;
             }
-            auto spineIdx = renderer_.getStreamPlace(placemark.ePubPlace).getSpineIdx();
+            auto spineIdx = renderer_.getStreamPlace(place).getSpineIdx();
             auto previousSpineOffset = epubFile->getOffsetPreviousSpineItemsInChapter(spineIdx);
-            pageOffset =
-                chapter.epubOffset + previousSpineOffset + placemark.ePubPlace->getOffset();
+            pageOffset = chapter.epubOffset + previousSpineOffset + place->getOffset();
         } else {
             log_d("Placemark not found in TOC, using readable title: %s",
-                  placemark.ePubPlace->getHRef().c_str());
+                  place->getHRef().c_str());
         }
         if (chapterTitle.empty()) {
             chapterTitle = std::string(readable_->title);
         }
         addMenuItem(std::make_shared<MenuItemTOC>(
-            chapterTitle, Commify(SOL_PAGE_NUMBER(pageOffset)), [this, placemark]() {
-                // Set readable's placemark to selected placemark history
-                setPlacemark(placemark.ePubPlace);
+            chapterTitle, Commify(SOL_PAGE_NUMBER(pageOffset)), [this, place]() {
+                setPlacemark(place);
                 back();
             }));
-        recentPlacemark = &placemark;
+        addedItem = true;
     }
+    if (!addedItem) {
+        RootUI::getInstance().showTemporaryMessage("No navigation history yet.");
+    }
+    return addedItem;
 }
 
 void ReadablePlacemarkHistoryScreen::setPlacemark(const std::shared_ptr<Place> &place) {
-    auto epubFile =
-        std::dynamic_pointer_cast<EPubFileRendererStream>(renderer_.getStream())->epubFile;
+    if (!localStore_.recordNavigationJump(readable_, renderer_.getCurrentPlace(), place)) {
+        log_w("Failed to save navigation history for %s", readable_->uuid.c_str());
+    }
     readable_->place = place;
     renderer_.setCurrentPlace(readable_->place);
     prefs_.readablePlace.set(readable_->shortenedUuid.c_str(), readable_->place->str());

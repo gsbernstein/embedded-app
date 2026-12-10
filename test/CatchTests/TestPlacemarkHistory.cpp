@@ -8,6 +8,7 @@
 #define protected public
 #define private public
 #include "Misc/Telemetry.hpp"
+#include "Storage/LocalStore.hpp"
 #include "Storage/PosixFileSystem.hpp"
 #include "UI/Menu/MenuItemTOC.hpp"
 #include "UI/ReadablePlacemarkHistoryScreen.hpp"
@@ -31,47 +32,31 @@ TEST_CASE("Placemark history resolves multi-spine chapter titles and page number
     PreferencesStore prefs;
     prefs.begin((directoryPath / "prefs.ini").string().c_str());
     Telemetry telemetry(historyFs, prefs);
+    Battery battery(historyFs, prefs, telemetry);
     auto solDrm = std::make_shared<SolDrm>(prefs);
+    LocalStore store(historyFs, prefs, battery, telemetry, solDrm);
 
     auto readable = std::make_shared<Readable>();
     readable->uuid = "multi-spine-test";
     readable->shortenedUuid = "multi-spine-test";
     readable->title = "Test Book Fallback";
 
-    REQUIRE(historyFs.createDir("/placemark_history"));
-    auto historyFile = historyFs.open(readable->placemarkHistoryFilePath(), FILE_WRITE, true);
-    REQUIRE(historyFile);
-    const std::string historyJson = R"({
-        "placemark_history": [
-            {
-                "device_sn": "SIMULATOR",
-                "placemark": 0,
-                "date_created": "2026-12-09T12:45:00Z",
-                "chapter": "part8_split_002.html",
-                "chapter_offset": 512
-            },
-            {
-                "device_sn": "SIMULATOR",
-                "placemark": 0,
-                "date_created": "2026-12-09T12:40:00Z",
-                "chapter": "part8_split_000.html",
-                "chapter_offset": 256
-            }
-        ]
-    })";
-    REQUIRE(historyFile.write(reinterpret_cast<const uint8_t *>(historyJson.data()),
-                              historyJson.size()) == historyJson.size());
-    historyFile.close();
+    auto startPlace = std::make_shared<EPubPlace>(256, "part8_split_000.html");
+    auto splitPlace = std::make_shared<EPubPlace>(512, "part8_split_002.html");
+    auto otherPlace = std::make_shared<EPubPlace>(128, "part1.xhtml");
+    REQUIRE(store.recordNavigationJump(readable, startPlace, splitPlace));
+    REQUIRE(store.recordNavigationJump(readable, splitPlace, otherPlace));
 
     Renderer renderer(*display, display->defaultTextRect(), FontHandle{&fontFace0});
     auto stream = epubFs.newEPubRendererStream("/book/88e192cd-3af3-4c1a-9452-269e85ecbd90.epub",
                                                solDrm);
     REQUIRE(stream != nullptr);
     renderer.setStream(stream);
+    renderer.setCurrentPlace(otherPlace);
 
-    auto screen = std::make_shared<ReadablePlacemarkHistoryScreen>(prefs, historyFs, readable,
-                                                                   renderer, *display, telemetry);
-    screen->loadMenuItems();
+    auto screen = std::make_shared<ReadablePlacemarkHistoryScreen>(prefs, store, readable, renderer,
+                                                                   *display, telemetry);
+    REQUIRE(screen->loadMenuItems());
 
     const auto &items = screen->menuView_.menuItems_;
     REQUIRE(items.size() == 2);
@@ -89,7 +74,6 @@ TEST_CASE("Placemark history resolves multi-spine chapter titles and page number
     REQUIRE(chapterIdx >= 0);
     const auto toc = epubFile->getToc();
     const auto &chapter = toc[chapterIdx];
-    auto splitPlace = std::make_shared<EPubPlace>(512, "part8_split_002.html");
     auto splitSpineIdx = renderer.getStreamPlace(splitPlace).getSpineIdx();
     auto previousSpineOffset = epubFile->getOffsetPreviousSpineItemsInChapter(splitSpineIdx);
     REQUIRE(previousSpineOffset > 0);

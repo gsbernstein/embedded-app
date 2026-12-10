@@ -96,6 +96,14 @@ auto PosixFileSystem::remove(const std::string &path) -> bool {
 
 void PosixFileSystem::close() {}
 
+auto PosixFileSystem::rename(const std::string &from, const std::string &to) -> bool {
+    if (::rename(createPath(from).c_str(), createPath(to).c_str()) != 0) {
+        log_e("Failed to rename %s to %s (errno=%d)", from.c_str(), to.c_str(), errno);
+        return false;
+    }
+    return true;
+}
+
 auto PosixFileSystem::removeDir(const std::string &path) -> bool {
     FileList files;
     FileList dirs;

@@ -38,7 +38,7 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
     renderer_.setLineSpacing(prefs.lineSpacing.get().value_or(0));
 
     readablePlacemarkHistoryScreen_ = std::make_shared<ReadablePlacemarkHistoryScreen>(
-        this->prefs_, this->fileSystem_, this->readable_, this->renderer_, this->display_,
+        this->prefs_, this->localStore_, this->readable_, this->renderer_, this->display_,
         this->telemetry_);
     readablePlacemarkHistoryScreen_->setBackCallback([this]() { setCurrentScreen(nullptr); });
 
@@ -89,7 +89,7 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
             std::dynamic_pointer_cast<EPubFileRendererStream>(stream)->epubFile->hasToc()) {
             menuItem = std::make_shared<MenuItemSingleLine>("Contents", [this]() {
                 auto toc = std::make_shared<ReadableTableOfContentsScreen>(
-                    prefs_, readable_, renderer_, display_, telemetry_);
+                    prefs_, readable_, renderer_, display_, telemetry_, localStore_);
 
                 auto stream = renderer_.getStream();
                 if (stream->isFor(DocType::EPUB) &&
@@ -319,18 +319,12 @@ ReadableScreen::ReadableScreen(const std::shared_ptr<RendererStream> &stream,
                 }
             }
 
-            if (fileSystem_.exists(readable_->placemarkHistoryFilePath())) {
-                menuItems->emplace_back(std::make_shared<MenuItemSingleLine>("History", [this]() {
-                    readablePlacemarkHistoryScreen_->loadMenuItems();
+            menuItems->emplace_back(std::make_shared<MenuItemSingleLine>("History", [this]() {
+                if (readablePlacemarkHistoryScreen_->loadMenuItems()) {
                     readablePlacemarkHistoryScreen_->setFirstLoad();
                     setCurrentScreen(readablePlacemarkHistoryScreen_);
-                }));
-            } else {
-                menuItems->emplace_back(std::make_shared<MenuItemSingleLine>("History", [this]() {
-                    RootUI::getInstance().showTemporaryMessage(notExistMessage_,
-                                                               TEMP_MSG_DURATION_NO_CLOSE);
-                }));
-            }
+                }
+            }));
         } else {
             if (CONFIG_SHOW_STOCK_SOL_UI) {
                 menuItems->emplace_back(std::make_shared<MenuItemSingleLine>("Summary", [this]() {
