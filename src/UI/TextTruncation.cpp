@@ -81,6 +81,9 @@ auto TruncateStringToFitEstimateImpl(DisplaySystem &display, Font *font, const s
     const std::string ellipsis = "…"; // Unicode ellipsis character
     uint16_t ellipsisWidth, ellipsisHeight;
     display.getTextSize(ellipsis, &ellipsisWidth, &ellipsisHeight, font);
+    if (ellipsisWidth > maxWidth) {
+        return "";
+    }
 
     // Make an educated guess about how many characters we can fit in the space
     int maxEnd = static_cast<int>(str.size());
