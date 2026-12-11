@@ -2,18 +2,18 @@
 """Publish an ESP32 firmware binary and latest.json manifest to GitHub Pages."""
 
 import argparse
-from dataclasses import dataclass
-from datetime import datetime
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 ESP_APP_DESC_MAGIC = 0xABCD5432
@@ -168,13 +168,19 @@ def build_firmware(repo_root: Path, target: str) -> None:
     subprocess.run(["make", f"TARGET={target}", "build"], cwd=str(repo_root), check=True)
 
 
+def copy_web_assets(repo_root: Path, dest_dir: Path) -> None:
+    web_dir = repo_root / "web"
+    if web_dir.is_dir():
+        shutil.copytree(web_dir, dest_dir, dirs_exist_ok=True)
+
+
 def publish_to_branch(
     repo_root: Path,
     remote: str,
     branch: str,
-    bin_path: Path,
-    metadata: AppMetadata,
-    manifest_json: str,
+    bin_path: Optional[Path] = None,
+    metadata: Optional[AppMetadata] = None,
+    manifest_json: Optional[str] = None,
 ) -> None:
     with tempfile.TemporaryDirectory(prefix="fw-publish-") as tmp_str:
         worktree_dir = Path(tmp_str) / "worktree"
@@ -186,12 +192,59 @@ def publish_to_branch(
 
         try:
             (worktree_dir / ".nojekyll").touch()
+            copy_web_assets(repo_root, worktree_dir)
 
-            firmware_dir = worktree_dir / "firmware"
-            firmware_dir.mkdir(parents=True, exist_ok=True)
+            if bin_path is not None and metadata is not None and manifest_json is not None:
+                firmware_dir = worktree_dir / "firmware"
+                firmware_dir.mkdir(parents=True, exist_ok=True)
 
-            shutil.copy2(bin_path, firmware_dir / "latest.bin")
-            (firmware_dir / "latest.json").write_text(manifest_json, encoding="utf-8")
+                shutil.copy2(bin_path, firmware_dir / "latest.bin")
+                (firmware_dir / "latest.json").write_text(manifest_json, encoding="utf-8")
+                commit_msg = f"Publish firmware {metadata.compile_time} ({metadata.app_sha256[:12]})"
+            else:
+                fetch_proc = run_cmd(
+                    [
+                        "git",
+                        "fetch",
+                        "--depth",
+                        "1",
+                        remote,
+                        f"refs/heads/{branch}:refs/remotes/{remote}/{branch}",
+                    ],
+                    cwd=repo_root,
+                    capture=True,
+                    check=False,
+                )
+                if fetch_proc.returncode == 0:
+                    ls_proc = run_cmd(
+                        ["git", "ls-tree", f"refs/remotes/{remote}/{branch}", "--", "firmware"],
+                        cwd=worktree_dir,
+                        capture=True,
+                        check=False,
+                    )
+                    if ls_proc.returncode == 0 and ls_proc.stdout.strip():
+                        run_cmd(
+                            [
+                                "git",
+                                "checkout",
+                                f"refs/remotes/{remote}/{branch}",
+                                "--",
+                                "firmware",
+                            ],
+                            cwd=worktree_dir,
+                        )
+                head_proc = run_cmd(
+                    ["git", "rev-parse", "--short", "HEAD"],
+                    cwd=repo_root,
+                    capture=True,
+                    check=False,
+                )
+                rev = (
+                    head_proc.stdout.strip()
+                    if head_proc.returncode == 0 and head_proc.stdout.strip()
+                    else "HEAD"
+                )
+                commit_msg = f"Publish web app ({rev})"
 
             run_cmd(["git", "add", "-A"], cwd=worktree_dir)
             run_cmd(
@@ -199,7 +252,7 @@ def publish_to_branch(
                     "git",
                     "commit",
                     "-m",
-                    f"Publish firmware {metadata.compile_time} ({metadata.app_sha256[:12]})",
+                    commit_msg,
                 ],
                 cwd=worktree_dir,
             )
@@ -265,6 +318,11 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default="last-deploy",
         help="Branch to force-push to HEAD after publishing (default: last-deploy, pass '' to disable).",
     )
+    parser.add_argument(
+        "--web-only",
+        action="store_true",
+        help="Publish only static web assets from web/ to GitHub Pages, preserving existing firmware/.",
+    )
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
         "--push",
@@ -297,13 +355,32 @@ def main(argv: Optional[list[str]] = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        if base_url != DEFAULT_BASE_URL and args.base_url is None:
+        if not args.web_only and base_url != DEFAULT_BASE_URL and args.base_url is None:
             print(
                 f"Error: Derived publishing URL '{base_url}' does not match '{DEFAULT_BASE_URL}'. "
                 "Use --remote gsbernstein or pass --base-url explicitly.",
                 file=sys.stderr,
             )
             return 1
+
+    if args.web_only:
+        web_dir = repo_root / "web"
+        if not web_dir.is_dir():
+            print(f"Error: Web directory not found at {web_dir}", file=sys.stderr)
+            return 1
+        web_files = sorted(p.relative_to(web_dir).as_posix() for p in web_dir.rglob("*") if p.is_file())
+        print(f"Web dir:      {web_dir}")
+        print(f"Web files:    {len(web_files)} ({', '.join(web_files)})")
+        if not args.push:
+            print("\nDry run only (pass --push to commit and push to GitHub Pages).")
+            return 0
+        publish_to_branch(
+            repo_root=repo_root,
+            remote=remote,
+            branch=args.branch,
+        )
+        print(f"\nPublished web app to {remote}/{args.branch}.")
+        return 0
 
     if args.build:
         build_firmware(repo_root, args.target)
@@ -322,9 +399,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    release_notes = (
-        args.release_notes if args.release_notes is not None else default_release_notes(repo_root)
-    )
+    release_notes = args.release_notes if args.release_notes is not None else default_release_notes(repo_root)
 
     file_size = bin_path.stat().st_size
     md5_hash = compute_md5(bin_path)

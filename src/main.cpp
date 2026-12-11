@@ -19,7 +19,9 @@
 #include <mutex>
 
 #include "Communications/BackgroundSync.hpp"
+#include "Communications/DeviceAuth.hpp"
 #include "Communications/FileTransfer.hpp"
+#include "Communications/ScreenshotProtocol.hpp"
 #include "Communications/WiFi.hpp"
 #include "Inputs/RemoteInput.hpp"
 #include "Inputs/SimultaneousPressDetector.hpp"
@@ -97,6 +99,7 @@ PreferencesStore prefs;
 #endif
 
 #if CONFIG_USE_BLE_SERVER_SETTINGS
+#include "Communications/BLEManagement.hpp"
 #include "Communications/BLESettings.hpp"
 BLESettings bleSettings(&prefs);
 #endif
@@ -146,6 +149,7 @@ WiFi wiFi(telemetry, prefs);
 
 DirectCommand directCommand(usbSerial, fileSystem, powerManager);
 FileTransfer fileTransferListener(fileSystem, localStore, usbSerial, directCommand);
+DeviceAuth deviceAuth(prefs);
 ScreenshotStore screenshotStore(fileSystem);
 #if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
 // Some remotes send Left+Right as separate presses instead of a combined
@@ -195,6 +199,22 @@ auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSi
     }
     return state->ok;
 }
+
+ScreenshotProtocol screenshotProtocol(
+    deviceAuth, screenshotStore,
+    []() {
+    return ScreenshotProtocol::DeviceInfo{
+        .serial = GetSerialNumber(),
+        .version = SemanticVersionString(),
+        .git = GitVersionString(),
+        .freeSpace = fileSystem.getFreeSpace(),
+    };
+    },
+    CaptureScreenshotFromBackground);
+
+#if CONFIG_USE_BLE_SERVER_SETTINGS
+BLEManagement bleManagement(screenshotProtocol);
+#endif
 
 bool bootCompleted = false;
 
@@ -575,6 +595,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
 
 #if CONFIG_USE_BLE_SERVER_SETTINGS
     bleSettings.configureCharacteristics(sindarinService);
+    bleManagement.configureCharacteristics(sindarinService);
 #if CONFIG_USE_TURN_TOUCH_REMOTE
     bleSettings.attachTTRemoteInput(&ttRemoteInput);
 #endif
@@ -732,6 +753,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
 
     bootCompleted = true;
 
+    deviceAuth.registerCommands(directCommand);
     screenshotStore.registerCommands(directCommand, CaptureScreenshotFromBackground);
 
     // The following commands can run after app_main has completed
