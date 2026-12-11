@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sol Reader Manager</title>
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true">SOL</div>
+                <div>
+                    <h1>Sol Reader Manager</h1>
+                    <p class="subtitle">Pair browsers over USB &amp; manage screenshots wirelessly</p>
+                </div>
+            </div>
+            <div class="status-cluster">
+                <span id="conn-badge" class="badge badge-disconnected">Disconnected</span>
+                <button id="disconnect-btn" class="btn btn-secondary btn-sm hidden" type="button">Disconnect</button>
+            </div>
+        </header>
+
+        <div id="compat-banner" class="banner banner-warn hidden" role="status"></div>
+        <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+        <section class="grid-panels">
+            <article class="card">
+                <div class="card-header">
+                    <h2>Connect</h2>
+                    <span id="firmware-pill" class="meta-pill hidden"></span>
+                </div>
+                <p class="help-text">
+                    Plug in your Sol Reader once over USB to pair this browser, then reconnect wirelessly from anywhere over Bluetooth.
+                </p>
+                <div class="connect-actions">
+                    <button id="connect-usb-btn" class="btn btn-primary" type="button">
+                        Connect via USB
+                    </button>
+                    <button id="connect-ble-btn" class="btn btn-accent" type="button">
+                        Connect Wirelessly (BLE)
+                    </button>
+                </div>
+                <label class="checkbox-row">
+                    <input id="usb-filter-toggle" type="checkbox" checked>
+                    <span>Filter USB picker to Espressif / Sol Reader devices (0x303A)</span>
+                </label>
+                <p class="hint">
+                    USB tip: Sol Reader exposes two serial ports — select the first CDC command port.
+                </p>
+
+                <div id="device-info-box" class="device-info hidden">
+                    <div class="kv"><span>Serial</span><strong id="info-serial">—</strong></div>
+                    <div class="kv"><span>Firmware</span><strong id="info-version">—</strong></div>
+                    <div class="kv"><span>Git</span><strong id="info-git">—</strong></div>
+                    <div class="kv"><span>Free Space</span><strong id="info-free">—</strong></div>
+                </div>
+            </article>
+
+            <article class="card">
+                <div class="card-header">
+                    <h2>Browser Pairing &amp; Keys</h2>
+                    <span id="local-key-pill" class="meta-pill">No local key</span>
+                </div>
+                <div id="usb-pairing-section" class="hidden">
+                    <div class="field-row">
+                        <label for="pair-label-input">Browser Label</label>
+                        <div class="input-group">
+                            <input id="pair-label-input" type="text" maxlength="32" value="web-browser" placeholder="e.g. macbook-chrome">
+                            <button id="pair-browser-btn" class="btn btn-primary" type="button">Pair This Browser</button>
+                        </div>
+                    </div>
+                    <div class="paired-list-wrap">
+                        <div class="paired-header">
+                            <span>Paired Keys on Glasses</span>
+                            <button id="refresh-paired-btn" class="btn btn-ghost btn-xs" type="button">Refresh</button>
+                        </div>
+                        <ul id="paired-list" class="paired-list"></ul>
+                    </div>
+                </div>
+
+                <p id="pairing-usb-hint" class="help-text">
+                    Connect over USB to authorize this browser or remove paired devices. You can also import an existing hex key below (e.g. from <code>~/.config/solreader/ota-key</code>).
+                </p>
+
+                <details class="key-details">
+                    <summary>Local Key Management</summary>
+                    <div class="key-details-body">
+                        <div class="kv"><span>Active Key</span><code id="local-key-fingerprint">None</code></div>
+                        <div class="key-actions">
+                            <button id="copy-key-btn" class="btn btn-secondary btn-xs" type="button">Copy Key</button>
+                            <button id="clear-keys-btn" class="btn btn-danger-ghost btn-xs" type="button">Forget Local Keys</button>
+                        </div>
+                        <div class="field-row">
+                            <label for="import-key-input">Import Hex Key (32–128 hex chars)</label>
+                            <div class="input-group">
+                                <input id="import-key-input" type="password" autocomplete="off" placeholder="Paste hex key...">
+                                <button id="import-key-btn" class="btn btn-secondary btn-sm" type="button">Save Key</button>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </article>
+        </section>
+
+        <section class="card gallery-card">
+            <div class="gallery-toolbar">
+                <div>
+                    <h2>Screenshots <span id="shot-count" class="count-pill">0</span></h2>
+                    <p id="gallery-subtitle" class="help-text">
+                        Press Left + Right simultaneously on your PageTurner to save a screenshot.
+                    </p>
+                </div>
+                <div class="toolbar-actions">
+                    <button id="capture-btn" class="btn btn-primary btn-sm" type="button" disabled>Take Screenshot</button>
+                    <button id="refresh-shots-btn" class="btn btn-secondary btn-sm" type="button" disabled>Refresh</button>
+                    <button id="load-all-btn" class="btn btn-secondary btn-sm" type="button" disabled>Load All</button>
+                    <button id="delete-all-btn" class="btn btn-danger-ghost btn-sm" type="button" disabled>Delete All</button>
+                </div>
+            </div>
+
+            <div id="transfer-bar" class="transfer-bar hidden">
+                <span id="transfer-label">Loading...</span>
+                <div class="progress-track"><div id="transfer-fill" class="progress-fill"></div></div>
+            </div>
+
+            <div id="gallery-empty" class="empty-state">
+                Connect your Sol Reader via USB or Bluetooth to browse saved screenshots.
+            </div>
+            <div id="gallery-grid" class="gallery-grid"></div>
+        </section>
+    </div>
+
+    <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+        <div class="lightbox-backdrop"></div>
+        <div class="lightbox-dialog">
+            <div class="lightbox-header">
+                <div>
+                    <h3 id="lightbox-title">Screenshot</h3>
+                    <p id="lightbox-meta" class="help-text"></p>
+                </div>
+                <button id="lightbox-close" class="btn btn-ghost btn-sm" type="button" aria-label="Close">✕</button>
+            </div>
+            <div class="lightbox-stage">
+                <img id="lightbox-img" alt="Sol Reader screenshot">
+            </div>
+            <div class="lightbox-footer">
+                <div class="zoom-group" role="group" aria-label="Zoom">
+                    <button class="btn btn-secondary btn-xs zoom-btn" data-zoom="1" type="button">1×</button>
+                    <button class="btn btn-secondary btn-xs zoom-btn active" data-zoom="2" type="button">2×</button>
+                    <button class="btn btn-secondary btn-xs zoom-btn" data-zoom="3" type="button">3×</button>
+                </div>
+                <div class="lightbox-actions">
+                    <button id="lightbox-copy" class="btn btn-secondary btn-sm" type="button">Copy Image</button>
+                    <button id="lightbox-download" class="btn btn-primary btn-sm" type="button">Download PNG</button>
+                    <button id="lightbox-delete" class="btn btn-danger-ghost btn-sm" type="button">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+</body>
+</html>

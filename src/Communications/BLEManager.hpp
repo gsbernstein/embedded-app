@@ -58,10 +58,14 @@ public:
     void setDisconnectionCallback(const DisconnectionCallback &callback) {
         disconnectionCallback_ = callback;
     }
+    void addPersistentDisconnectionCallback(const DisconnectionCallback &callback) {
+        persistentDisconnectionCallbacks_.push_back(callback);
+    }
 
 protected:
     static std::shared_ptr<BLEManager> instance;
     DisconnectionCallback disconnectionCallback_ = nullptr;
+    std::vector<DisconnectionCallback> persistentDisconnectionCallbacks_;
 
     BLEServer *server_ = nullptr;
     bool authed_ = false;
@@ -103,6 +107,11 @@ protected:
             // Notify any registered callbacks about the disconnection
             if (enclosed->disconnectionCallback_) {
                 enclosed->disconnectionCallback_();
+            }
+            for (const auto &cb : enclosed->persistentDisconnectionCallbacks_) {
+                if (cb) {
+                    cb();
+                }
             }
         }
     };
