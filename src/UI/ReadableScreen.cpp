@@ -920,10 +920,6 @@ void ReadableScreen::render(DisplaySystem &display) {
 
     renderPopup_ = false;
 
-    // Reset the lastArrowPress so we don't show it again until another key is pressed (for
-    // autopilot mostly)
-    lastArrowPress_ = REMOTE_NONE;
-
     firstLoad_ = false;
 }
 
@@ -1035,15 +1031,19 @@ void ReadableScreen::processCommandNormal(RemoteCommand command) {
     case RemoteCommand::ENTER:
         turnPage();
         break;
+    case RemoteCommand::BACK:
     case RemoteCommand::DOWN:
         showPopupMenu();
         break;
     case RemoteCommand::RIGHT:
         turnPage();
         break;
-    case RemoteCommand::BACK:
     case RemoteCommand::UP:
-        showPopupMenu();
+        if (prefs_.altPageAdvance.get().value_or(0) != 0) {
+            turnPage();
+        } else {
+            showPopupMenu();
+        }
         break;
 
     case RemoteCommand::ANIMATION:
@@ -1067,26 +1067,6 @@ void ReadableScreen::processCommand(RemoteCommand command) {
         return;
     }
 
-    switch (command) {
-    case RemoteCommand::LEFT:
-        lastArrowPress_ = REMOTE_LEFT;
-        break;
-    case RemoteCommand::RIGHT:
-        lastArrowPress_ = REMOTE_RIGHT;
-        break;
-    case RemoteCommand::ENTER:
-        lastArrowPress_ = REMOTE_CENTER;
-        break;
-    case RemoteCommand::DOWN:
-        lastArrowPress_ = REMOTE_DOWN;
-        break;
-    case RemoteCommand::BACK:
-    case RemoteCommand::UP:
-        lastArrowPress_ = REMOTE_UP;
-        break;
-    default:
-        break;
-    }
     // Similarly, for demo mode, we want a simple set of commands.
     if (prefs_.cesMode.get().value_or(false)) {
         processCommandDemoMode(command);

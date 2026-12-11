@@ -507,6 +507,7 @@ public:
           invertStartHour(*this, "invert-start"),
           invertEndHour(*this, "invert-end"),
           vcom(*this, "vcom"),
+          altPageAdvance(*this, "alt-advance"),
           font(*this, "font"),
           lineSpacing(*this, "line-space"),
           bootCount(*this, "boot-count"),
@@ -863,6 +864,7 @@ public:
     PrefsItem<int> invertStartHour;
     PrefsItem<int> invertEndHour;
     PrefsItem<int> vcom;
+    PrefsItem<int> altPageAdvance;
     PrefsItem<int> font;
     PrefsItem<int> lineSpacing;
     PrefsItem<uint32_t> bootCount;
