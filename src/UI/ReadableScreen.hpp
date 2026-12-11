@@ -27,15 +27,6 @@
 #include "Version.hpp"
 #include "config.h"
 
-enum LastArrowPress {
-    REMOTE_NONE,
-    REMOTE_UP,
-    REMOTE_DOWN,
-    REMOTE_LEFT,
-    REMOTE_RIGHT,
-    REMOTE_CENTER
-};
-
 // TODO: make the readable copy here in Spiram
 class ReadableScreen : public Screen, public EinkView {
 public:
@@ -77,8 +68,6 @@ protected:
     void showPopupMenu();
     void hidePopupMenu();
 
-    void drawArrows(bool eraseArrow);
-
     std::shared_ptr<RendererStream> stream_;
     Renderer renderer_;
     std::shared_ptr<Readable> readable_;
@@ -119,8 +108,6 @@ protected:
 
 private:
     void turnPage();
-    uint32_t readingStartTime_{};
-    LastArrowPress lastArrowPress_ = REMOTE_NONE;
 
     const char *notExistMessage_ =
         "This content doesn't have that feature.\nPress any button to continue.";
