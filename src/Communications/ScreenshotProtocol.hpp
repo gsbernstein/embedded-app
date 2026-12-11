@@ -54,5 +54,6 @@ private:
     mutable std::mutex stateMutex_;
     bool authed_ = false;
     uint16_t connHandle_ = 0xFFFF;
+    uint64_t sessionGeneration_ = 0;
     std::atomic<bool> transferCancelled_{false};
 };

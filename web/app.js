@@ -56,6 +56,7 @@ const els = {
 const state = {
     mode: null, // "usb" | "ble" | null
     transport: null,
+    connecting: false,
     shots: [], // { name, size, url, blob, loading, error }
     lightboxShot: null,
     zoom: 2,
@@ -201,7 +202,7 @@ class UsbTransport {
         this.writer = this.port.writable.getWriter();
         this.reader = this.port.readable.getReader();
         this.readLoopDone = this.readLoop();
-        await this.sendCommand("CONNECT", (line) => line === "CONNECT", 1500);
+        await this.sendCommand("CONNECT", (line) => (line === "CONNECT" ? true : undefined), 1500);
     }
 
     async readLoop() {
@@ -224,7 +225,7 @@ class UsbTransport {
             if (!this.closed) {
                 console.warn("USB read loop ended:", err);
                 if (this.abortHandler) this.abortHandler(new Error("USB connection lost"));
-                handleTransportLost();
+                handleTransportLost(this);
             }
         }
     }
@@ -353,6 +354,9 @@ class UsbTransport {
                 }
                 if (line.startsWith("SCREENSHOTS DATA_START ")) {
                     const parts = line.split(" ");
+                    if (parts[2] !== name) {
+                        return undefined;
+                    }
                     expectedSize = Number(parts[3]) || 0;
                     expectedSha = parts[4] || "";
                     return undefined;
@@ -367,6 +371,10 @@ class UsbTransport {
                     return undefined;
                 }
                 if (line.startsWith("SCREENSHOTS DATA_END ")) {
+                    const parts = line.split(" ");
+                    if (parts[2] !== name) {
+                        return undefined;
+                    }
                     return true;
                 }
                 return undefined;
@@ -463,7 +471,7 @@ class BleTransport {
             if (!this.closed) {
                 this.closed = true;
                 if (this.abortHandler) this.abortHandler(new Error("Bluetooth disconnected"));
-                handleTransportLost();
+                handleTransportLost(this);
             }
         };
     }
@@ -626,12 +634,19 @@ class BleTransport {
                         }
                         if (text.startsWith("DATA_START ")) {
                             const parts = text.split(" ");
+                            if (parts[1] !== name) {
+                                return;
+                            }
                             expectedSize = Number(parts[2]) || 0;
                             expectedSha = parts[3] || "";
                             buffer = new Uint8Array(expectedSize);
                             return;
                         }
                         if (text.startsWith("DATA_END ")) {
+                            const parts = text.split(" ");
+                            if (!buffer || parts[1] !== name) {
+                                return;
+                            }
                             cleanup();
                             resolve({ buffer, expectedSize, expectedSha, received });
                         }
@@ -1129,8 +1144,8 @@ async function disconnect() {
     renderGallery();
 }
 
-function handleTransportLost() {
-    if (!state.mode) return;
+function handleTransportLost(transport) {
+    if (!state.mode || (transport && state.transport !== transport)) return;
     state.autoLoadToken++;
     closeLightbox();
     state.transport = null;
@@ -1146,32 +1161,45 @@ async function connectUsb() {
         showToast("Web Serial is not supported in this browser", true);
         return;
     }
-    await disconnect();
-    let port;
+    if (state.connecting) return;
+    state.connecting = true;
     try {
-        const options = els.usbFilterToggle.checked ? { filters: [{ usbVendorId: 0x303a }] } : {};
-        port = await navigator.serial.requestPort(options);
-    } catch (err) {
-        if (err.name !== "NotFoundError") showToast(err.message, true);
-        return;
-    }
+        await disconnect();
+        let port;
+        try {
+            const options = els.usbFilterToggle.checked ? { filters: [{ usbVendorId: 0x303a }] } : {};
+            port = await navigator.serial.requestPort(options);
+        } catch (err) {
+            if (err.name !== "NotFoundError") showToast(err.message, true);
+            return;
+        }
 
-    const transport = new UsbTransport(port);
-    try {
-        await transport.open();
-        state.transport = transport;
-        setConnectionUI("usb");
-        const info = await transport.getDeviceInfo();
-        renderDeviceInfo(info);
-        renderPairedList(await transport.listPaired());
-        await refreshScreenshots();
-        showToast("Connected via USB");
-    } catch (err) {
-        await transport.close();
-        const hint = err.message.includes("CONNECT")
-            ? "No response on that port — Sol Reader exposes two USB serial ports; try picking the first CDC port."
-            : err.message;
-        showToast(hint, true);
+        const transport = new UsbTransport(port);
+        try {
+            await transport.open();
+            state.transport = transport;
+            setConnectionUI("usb");
+            const info = await transport.getDeviceInfo();
+            renderDeviceInfo(info);
+            renderPairedList(await transport.listPaired());
+            await refreshScreenshots();
+            showToast("Connected via USB");
+        } catch (err) {
+            if (state.transport === transport) {
+                state.transport = null;
+                revokeShotUrls();
+                state.shots = [];
+                setConnectionUI(null);
+                renderGallery();
+            }
+            await transport.close();
+            const hint = err.message.includes("CONNECT")
+                ? "No response on that port — Sol Reader exposes two USB serial ports; try picking the first CDC port."
+                : err.message;
+            showToast(hint, true);
+        }
+    } finally {
+        state.connecting = false;
     }
 }
 
@@ -1180,34 +1208,47 @@ async function connectBle() {
         showToast("Web Bluetooth is not supported in this browser", true);
         return;
     }
+    if (state.connecting) return;
     const keys = loadKeys();
     if (keys.length === 0) {
         showToast("No pairing key found. Connect over USB to pair this browser, or import a key.", true);
         return;
     }
-    await disconnect();
-    let device;
+    state.connecting = true;
     try {
-        device = await navigator.bluetooth.requestDevice({
-            filters: [{ services: [SOL_SERVICE_UUID] }],
-        });
-    } catch (err) {
-        if (err.name !== "NotFoundError") showToast(err.message, true);
-        return;
-    }
+        await disconnect();
+        let device;
+        try {
+            device = await navigator.bluetooth.requestDevice({
+                filters: [{ services: [SOL_SERVICE_UUID] }],
+            });
+        } catch (err) {
+            if (err.name !== "NotFoundError") showToast(err.message, true);
+            return;
+        }
 
-    const transport = new BleTransport(device);
-    try {
-        await transport.open(keys);
-        state.transport = transport;
-        setConnectionUI("ble");
-        const info = await transport.getDeviceInfo();
-        renderDeviceInfo(info);
-        await refreshScreenshots();
-        showToast("Connected wirelessly via Bluetooth");
-    } catch (err) {
-        await transport.close();
-        showToast(err.message, true);
+        const transport = new BleTransport(device);
+        try {
+            await transport.open(keys);
+            state.transport = transport;
+            setConnectionUI("ble");
+            const info = await transport.getDeviceInfo();
+            renderDeviceInfo(info);
+            await refreshScreenshots();
+            showToast("Connected wirelessly via Bluetooth");
+        } catch (err) {
+            if (state.transport === transport) {
+                state.transport = null;
+                revokeShotUrls();
+                state.shots = [];
+                setConnectionUI(null);
+                renderGallery();
+            }
+            await transport.close();
+            showToast(err.message, true);
+        }
+    } finally {
+        state.connecting = false;
     }
 }
 

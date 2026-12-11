@@ -33,6 +33,7 @@ auto trimWhitespace(const std::string &input) -> std::string {
 void ScreenshotProtocol::onDisconnect() {
     transferCancelled_.store(true);
     std::lock_guard<std::mutex> lock(stateMutex_);
+    sessionGeneration_++;
     authed_ = false;
     connHandle_ = 0xFFFF;
 }
@@ -57,6 +58,7 @@ void ScreenshotProtocol::handleCommand(uint16_t connHandle, const std::string &c
         return sendPacket(packet.data(), packet.size());
     };
 
+    uint64_t generation = 0;
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
         transferCancelled_.store(false);
@@ -64,6 +66,7 @@ void ScreenshotProtocol::handleCommand(uint16_t connHandle, const std::string &c
             authed_ = false;
             connHandle_ = connHandle;
         }
+        generation = sessionGeneration_;
     }
 
     const std::string trimmed = trimWhitespace(command);
@@ -92,6 +95,9 @@ void ScreenshotProtocol::handleCommand(uint16_t connHandle, const std::string &c
         const bool valid = auth_.verifyChallenge(AUTH_SCOPE, arg);
         {
             std::lock_guard<std::mutex> lock(stateMutex_);
+            if (sessionGeneration_ != generation || connHandle_ != connHandle) {
+                return;
+            }
             authed_ = valid;
         }
         sendText(valid ? "AUTH OK" : "AUTH ERR");

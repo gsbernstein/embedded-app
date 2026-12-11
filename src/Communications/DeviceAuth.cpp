@@ -196,20 +196,27 @@ auto DeviceAuth::pair(const std::string &label, const std::string &hexKey, std::
 }
 
 auto DeviceAuth::unpair(const std::string &label) -> size_t {
-    std::lock_guard<std::mutex> lock(keysMutex_);
-    auto keys = loadKeysLocked();
-    auto before = keys.size();
-    if (label.empty()) {
-        keys.clear();
-    } else {
-        keys.erase(
-            std::remove_if(keys.begin(), keys.end(),
-                           [&label](const PairedKey &entry) { return entry.label == label; }),
-            keys.end());
+    size_t removed = 0;
+    {
+        std::lock_guard<std::mutex> lock(keysMutex_);
+        auto keys = loadKeysLocked();
+        auto before = keys.size();
+        if (label.empty()) {
+            keys.clear();
+        } else {
+            keys.erase(
+                std::remove_if(keys.begin(), keys.end(),
+                               [&label](const PairedKey &entry) { return entry.label == label; }),
+                keys.end());
+        }
+        saveKeysLocked(keys);
+        removed = before - keys.size();
     }
-    saveKeysLocked(keys);
-    log_i("Unpaired %zu key(s)", before - keys.size());
-    return before - keys.size();
+    log_i("Unpaired %zu key(s)", removed);
+    if (removed > 0 && keysRevokedCallback_) {
+        keysRevokedCallback_();
+    }
+    return removed;
 }
 
 auto DeviceAuth::pairedLabels() const -> std::vector<std::string> {

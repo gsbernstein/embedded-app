@@ -202,27 +202,30 @@ def publish_to_branch(
                 (firmware_dir / "latest.json").write_text(manifest_json, encoding="utf-8")
                 commit_msg = f"Publish firmware {metadata.compile_time} ({metadata.app_sha256[:12]})"
             else:
-                fetch_proc = run_cmd(
-                    [
-                        "git",
-                        "fetch",
-                        "--depth",
-                        "1",
-                        remote,
-                        f"refs/heads/{branch}:refs/remotes/{remote}/{branch}",
-                    ],
+                ls_remote = run_cmd(
+                    ["git", "ls-remote", "--heads", remote, branch],
                     cwd=repo_root,
                     capture=True,
-                    check=False,
                 )
-                if fetch_proc.returncode == 0:
+                if ls_remote.stdout.strip():
+                    run_cmd(
+                        [
+                            "git",
+                            "fetch",
+                            "--depth",
+                            "1",
+                            remote,
+                            f"refs/heads/{branch}:refs/remotes/{remote}/{branch}",
+                        ],
+                        cwd=repo_root,
+                        capture=True,
+                    )
                     ls_proc = run_cmd(
                         ["git", "ls-tree", f"refs/remotes/{remote}/{branch}", "--", "firmware"],
                         cwd=worktree_dir,
                         capture=True,
-                        check=False,
                     )
-                    if ls_proc.returncode == 0 and ls_proc.stdout.strip():
+                    if ls_proc.stdout.strip():
                         run_cmd(
                             [
                                 "git",

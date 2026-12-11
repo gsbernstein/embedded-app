@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -19,9 +20,14 @@ public:
     static constexpr size_t MAX_KEY_HEX_LENGTH = 128;
     static constexpr int64_t CHALLENGE_LIFETIME_US = 30LL * 1000 * 1000;
 
+    using KeysRevokedCallback = std::function<void()>;
+
     explicit DeviceAuth(PreferencesStore &prefs) : prefs_(prefs) {}
     DeviceAuth(const DeviceAuth &) = delete;
     auto operator=(const DeviceAuth &) -> DeviceAuth & = delete;
+
+    // Invoked after unpair() removes one or more keys so active sessions can be invalidated.
+    void setKeysRevokedCallback(KeysRevokedCallback cb) { keysRevokedCallback_ = std::move(cb); }
 
     // Hex HMAC-SHA256 of `message` using `key`, or "" on failure.
     static auto hmacSha256Hex(const std::string &key, const std::string &message) -> std::string;
@@ -58,6 +64,7 @@ private:
     std::mutex challengeMutex_;
     std::string nonce_;
     int64_t nonceCreatedUs_ = 0;
+    KeysRevokedCallback keysRevokedCallback_;
 
     [[nodiscard]] auto loadKeysLocked() const -> std::vector<PairedKey>;
     void saveKeysLocked(const std::vector<PairedKey> &keys) const;

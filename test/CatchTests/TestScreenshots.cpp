@@ -234,15 +234,13 @@ TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", 
 }
 
 TEST_CASE("DeviceAuth pairing and HMAC challenge-response", "[screenshots]") {
-    const bool hadSimPrefs = std::filesystem::exists("simprefs.ini");
+    const std::string tempDir = MakeTempDir();
     PreferencesStore prefs;
-    prefs.begin();
+    REQUIRE(prefs.begin((tempDir + "/prefs.ini").c_str()));
     prefs.clear();
     defer {
         prefs.clear();
-        if (!hadSimPrefs) {
-            std::filesystem::remove("simprefs.ini");
-        }
+        std::filesystem::remove_all(tempDir);
     };
 
     DeviceAuth auth(prefs);
@@ -300,18 +298,14 @@ TEST_CASE("DeviceAuth pairing and HMAC challenge-response", "[screenshots]") {
 
 TEST_CASE("ScreenshotProtocol auth, transfer, capture, delete, and disconnect", "[screenshots]") {
     const std::string tempDir = MakeTempDir();
-    const bool hadSimPrefs = std::filesystem::exists("simprefs.ini");
     PosixFileSystem fs(tempDir);
     REQUIRE(fs.begin());
     PreferencesStore prefs;
-    prefs.begin();
+    REQUIRE(prefs.begin((tempDir + "/prefs.ini").c_str()));
     prefs.clear();
 
     defer {
         prefs.clear();
-        if (!hadSimPrefs) {
-            std::filesystem::remove("simprefs.ini");
-        }
         std::filesystem::remove_all(tempDir);
     };
 
@@ -431,9 +425,25 @@ TEST_CASE("ScreenshotProtocol auth, transfer, capture, delete, and disconnect", 
             std::vector<std::string>{"DEL_ALL OK 1"});
     REQUIRE(store.count() == 0);
 
-    // Disconnect revokes authentication immediately.
-    protocol.onDisconnect();
+    // Unpairing a key revokes live authentication via callback.
+    auth.setKeysRevokedCallback([&protocol]() { protocol.onDisconnect(); });
+    REQUIRE(auth.unpair("browser") == 1);
     REQUIRE_FALSE(protocol.isAuthenticated());
     REQUIRE(CollectProtocolResponse(protocol, 1, "LIST").texts ==
+            std::vector<std::string>{"ERR UNAUTH"});
+
+    // Re-pair, re-authenticate, and verify disconnect revokes authentication immediately.
+    REQUIRE(auth.pair("browser", keyHex));
+    auto nonceResp2 = CollectProtocolResponse(protocol, 2, "NONCE");
+    REQUIRE(nonceResp2.texts.size() == 1);
+    const std::string nonce2 = nonceResp2.texts[0].substr(6);
+    const std::string sig2 = DeviceAuth::hmacSha256Hex(keyHex, "sol-manage:" + nonce2);
+    REQUIRE(CollectProtocolResponse(protocol, 2, "AUTH " + sig2).texts ==
+            std::vector<std::string>{"AUTH OK"});
+    REQUIRE(protocol.isAuthenticated());
+
+    protocol.onDisconnect();
+    REQUIRE_FALSE(protocol.isAuthenticated());
+    REQUIRE(CollectProtocolResponse(protocol, 2, "LIST").texts ==
             std::vector<std::string>{"ERR UNAUTH"});
 }

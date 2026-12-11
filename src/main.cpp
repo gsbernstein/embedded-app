@@ -761,6 +761,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
 
     bootCompleted = true;
 
+    deviceAuth.setKeysRevokedCallback([]() { screenshotProtocol.onDisconnect(); });
     deviceAuth.registerCommands(directCommand);
     screenshotStore.registerCommands(directCommand, CaptureScreenshotFromBackground);
 
