@@ -3,6 +3,7 @@
 #include "DisplayEinkET013TT1.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <freertos/task.h>
 #if !SIMULATOR
 #include <esp_heap_caps.h>
@@ -106,14 +107,148 @@ auto DisplayEinkET013TT1::frameBufferMemoryReport() const -> std::string {
         }
     };
     countBuffer(gfxCanvas_.getBuffer());
-    return StringFormat("DRAW_BUFFERS_INTERNAL,%zu;DRAW_BUFFERS_PSRAM,%zu", internal, external);
+    if (rightCanvas_) {
+        countBuffer(rightCanvas_->getBuffer());
+    }
+    if (shiftedLeftCanvas_) {
+        countBuffer(shiftedLeftCanvas_->getBuffer());
+        countBuffer(shiftedRightCanvas_->getBuffer());
+    }
+    return StringFormat("DRAW_BUFFERS_INTERNAL,%zu;DRAW_BUFFERS_PSRAM,%zu;STEREO_DEPTH,%d;"
+                        "STEREO_CANVAS,%d",
+                        internal, external, stereoDisparity_, stereoEnabled());
 }
 #endif
 
 void DisplayEinkET013TT1::driverUpdate(const EinkET013TT1Waveform &waveform, int32_t vcom,
                                        const EinkET013TT1Waveform &altWaveform, ScreenSide screen,
                                        EinkBox box) {
-    driver_.update(waveform, gfxCanvas_.getBuffer(), vcom, altWaveform, screen, box);
+    const uint8_t *left = gfxCanvas_.getBuffer();
+    const uint8_t *right = rightCanvas_.has_value() ? rightCanvas_->getBuffer() : left;
+    if (box.rightX > box.leftX && box.bottomY > box.topY) {
+        switch (gfxCanvas_.getRotation()) {
+        case 1:
+            box = {CONFIG_DISPLAY_WIDTH - box.bottomY, CONFIG_DISPLAY_WIDTH - box.topY, box.leftX,
+                   box.rightX};
+            break;
+        case 2:
+            box = {CONFIG_DISPLAY_WIDTH - box.rightX, CONFIG_DISPLAY_WIDTH - box.leftX,
+                   CONFIG_DISPLAY_HEIGHT - box.bottomY, CONFIG_DISPLAY_HEIGHT - box.topY};
+            break;
+        case 3:
+            box = {box.topY, box.bottomY, CONFIG_DISPLAY_HEIGHT - box.rightX,
+                   CONFIG_DISPLAY_HEIGHT - box.leftX};
+            break;
+        default:
+            break;
+        }
+    }
+    auto rightBox = box;
+    if (stereoDisparity_ != 0) {
+        auto shiftCanvas = [this](EyeCanvas &output, const uint8_t *input, ScreenSide eye) {
+            int16_t dx = eyeShift(eye, stereoDisparity_);
+            int16_t dy = 0;
+            switch (gfxCanvas_.getRotation()) {
+            case 1:
+                std::swap(dx, dy);
+                break;
+            case 2:
+                dx = -dx;
+                break;
+            case 3:
+                dy = -dx;
+                dx = 0;
+                break;
+            default:
+                break;
+            }
+            output.fillScreen(bg);
+            output.drawBitmap(dx, dy, input, CONFIG_DISPLAY_WIDTH, CONFIG_DISPLAY_HEIGHT, 1, 0);
+            return SolPoint{dx, dy};
+        };
+        auto leftShift = shiftCanvas(*shiftedLeftCanvas_, left, ScreenSide::Left);
+        auto rightShift = shiftCanvas(*shiftedRightCanvas_, right, ScreenSide::Right);
+        left = shiftedLeftCanvas_->getBuffer();
+        right = shiftedRightCanvas_->getBuffer();
+        if (box.rightX > box.leftX && box.bottomY > box.topY) {
+            box.leftX += leftShift.x;
+            box.rightX += leftShift.x;
+            box.topY += leftShift.y;
+            box.bottomY += leftShift.y;
+            rightBox.leftX += rightShift.x;
+            rightBox.rightX += rightShift.x;
+            rightBox.topY += rightShift.y;
+            rightBox.bottomY += rightShift.y;
+        }
+    }
+    driver_.update(waveform, left, vcom, altWaveform, screen, box, right, rightBox);
+}
+
+auto DisplayEinkET013TT1::setStereoDisparity(int disparity) -> bool {
+    if (disparity < -MAX_STEREO_DISPARITY || disparity > MAX_STEREO_DISPARITY) {
+        log_e("Invalid stereo disparity: %d", disparity);
+        return false;
+    }
+    if (disparity == stereoDisparity_) {
+        return true;
+    }
+    if (disparity != 0 && !shiftedLeftCanvas_.has_value()) {
+        shiftedLeftCanvas_.emplace(CONFIG_DISPLAY_WIDTH, CONFIG_DISPLAY_HEIGHT);
+        shiftedRightCanvas_.emplace(CONFIG_DISPLAY_WIDTH, CONFIG_DISPLAY_HEIGHT);
+        if (shiftedLeftCanvas_->getBuffer() == nullptr ||
+            shiftedRightCanvas_->getBuffer() == nullptr) {
+            log_e("Not enough memory for global stereo frame buffers");
+            shiftedLeftCanvas_.reset();
+            shiftedRightCanvas_.reset();
+            return false;
+        }
+    }
+    if (disparity == 0) {
+        shiftedLeftCanvas_.reset();
+        shiftedRightCanvas_.reset();
+    }
+    stereoDisparity_ = disparity;
+    clearDisplay();
+    log_i("Global stereo disparity: %d pixels", disparity);
+    return true;
+}
+
+void DisplayEinkET013TT1::clearFrameBuffer() {
+    gfxCanvas_.fillScreen(bg);
+    if (rightCanvas_.has_value()) {
+        rightCanvas_->fillScreen(bg);
+    }
+}
+
+auto DisplayEinkET013TT1::setStereoEnabled(bool enabled) -> bool {
+    if (enabled == stereoEnabled()) {
+        return enabled;
+    }
+    if (enabled) {
+        rightCanvas_.emplace(CONFIG_DISPLAY_WIDTH, CONFIG_DISPLAY_HEIGHT);
+        if (rightCanvas_->getBuffer() == nullptr) {
+            log_e("Not enough memory for a right eye frame buffer");
+            rightCanvas_.reset();
+            return false;
+        }
+        rightCanvas_->setRotation(gfxCanvas_.getRotation());
+        rightCanvas_->setTextWrap(false);
+        rightCanvas_->setTextColor(fg, bg);
+        assert(gfxCanvas_.getBuffer() != nullptr);
+        memcpy(rightCanvas_->getBuffer(), gfxCanvas_.getBuffer(),
+               CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT / 8);
+    } else {
+        setDrawEye(ScreenSide::Left);
+        rightCanvas_.reset();
+    }
+    log_i("Stereo %s", enabled ? "enabled" : "disabled");
+    return enabled;
+}
+
+void DisplayEinkET013TT1::setDrawEye(ScreenSide eye) {
+    drawCanvas_ = (eye == ScreenSide::Right && rightCanvas_.has_value()) ? &rightCanvas_.value()
+                                                                         : &gfxCanvas_;
+    gfxClass_ = drawCanvas_;
 }
 
 void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bool clearFrameBuffer,
@@ -155,7 +290,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
         }
         break;
     case FULL:
-        firstPartialTime_ = 0;
         numPartials_ = 0;
         if (altUpdateType != UNSPECIFIED) {
             switch (altUpdateType) {
@@ -180,15 +314,12 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
         }
         break;
-    case PARTIAL:
-        if (!forceRefreshType_ && (((numPartials_ > 2) && (Millis() - firstPartialTime_ < 5000)) ||
-                                   (numPartials_ > 10) || (au4Count_ > 50))) {
+    case PARTIAL: {
+        constexpr uint16_t MAX_PARTIAL_REFRESHES = 50;
+        if (!forceRefreshType_ && ((numPartials_ >= MAX_PARTIAL_REFRESHES) || (au4Count_ > 50))) {
             fullRefreshNext_ = true;
         }
         if (!fullRefreshNext_) {
-            if (firstPartialTime_ == 0) {
-                firstPartialTime_ = Millis();
-            }
             numPartials_++;
 
             if (getInversion()) {
@@ -221,11 +352,11 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             }
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
             au4Count_ = 0;
         }
         break;
+    }
     case FAST:
         if (!fullRefreshNext_) {
             if (getInversion()) {
@@ -237,7 +368,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             }
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
@@ -280,7 +410,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             au4Count_++;
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
@@ -289,12 +418,21 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             driverUpdate(PARTIAL_REFRESH_ORIGINAL, 0, BC_WAVEFORM_NONE, screen);
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, 0, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
     case FAST_INDICATOR:
         if (!fullRefreshNext_) {
+            auto indicatorWaveform = getInversion() ? BC_INVERTED_EINK_10_13C_WAVEFORM_AU4
+                                                    : BC_REGULAR_EINK_10_13C_WAVEFORM_AU4;
+            int indicatorVcom = adjustedVcom + (getInversion() ? -2000 : 2000);
+            if (altRect.size.width > 0 && altRect.size.height > 0) {
+                // NOLINTNEXTLINE(readability-suspicious-call-argument) - only drive inside the box.
+                driverUpdate(BC_WAVEFORM_NONE, indicatorVcom, indicatorWaveform, screen,
+                             {altRect.origin.x, altRect.origin.x + altRect.size.width,
+                              altRect.origin.y, altRect.origin.y + altRect.size.height});
+                break;
+            }
             if (getInversion()) {
                 driverUpdate(BC_INVERTED_EINK_10_13C_WAVEFORM_AU4, adjustedVcom - 2000,
                              BC_WAVEFORM_NONE, screen);
@@ -304,7 +442,6 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
             }
         } else {
             driverUpdate(FULL_BIG_ORIGINAL_WAVEFORM, adjustedVcom, BC_WAVEFORM_NONE, screen);
-            firstPartialTime_ = 0;
             numPartials_ = 0;
         }
         break;
@@ -312,7 +449,7 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
 
     // Clear buffer afterwards if argument not set to false.
     if (clearFrameBuffer) {
-        fillScreen(bg);
+        this->clearFrameBuffer();
     }
 
     fullRefreshNext_ = false;
@@ -326,9 +463,9 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
 
 void DisplayEinkET013TT1::drawFullscreenBitmapFromFile(RendererStream &stream) {
     // data is packed 1 bit binary
-    uint8_t *buffer = gfxCanvas_.getBuffer();
+    uint8_t *buffer = drawCanvas_->getBuffer();
     assert(buffer);
-    int size = gfxCanvas_.width() * gfxCanvas_.height() / 8;
+    int size = drawCanvas_->width() * drawCanvas_->height() / 8;
 
     if (stream.readBytes(buffer, size) != size) {
         log_e("failed to read pbm bytes");
