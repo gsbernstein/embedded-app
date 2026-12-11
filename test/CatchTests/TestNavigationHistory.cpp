@@ -327,6 +327,25 @@ TEST_CASE("Local EPUB navigation history", "[.][navigation-history]") {
         REQUIRE(bookmarks.size() == 2);
         REQUIRE(*bookmarks[0] == EPubPlace(100, "part1.xhtml"));
         REQUIRE(*bookmarks[1] == EPubPlace(512, "part8_split_002.html"));
+
+        // Repeated '+' with same start updates lastPlace (last-write-wins),
+        // and '-' range clears bookmarks whose start or midpoint falls in [first, last].
+        auto file2 = fs.open(readable->bookmarkFilePath(), FILE_WRITE, true);
+        REQUIRE(file2);
+        const std::string rangeLog =
+            "+ [EPUB;offset:100,href:part3.xhtml] [EPUB;offset:120,href:part3.xhtml]\n"
+            "+ [EPUB;offset:100,href:part3.xhtml] [EPUB;offset:500,href:part3.xhtml]\n"
+            "- [EPUB;offset:250,href:part3.xhtml] [EPUB;offset:350,href:part3.xhtml]\n"
+            "+ [EPUB;offset:100,href:part4.xhtml] [EPUB;offset:300,href:part4.xhtml]\n"
+            "+ [EPUB;offset:200,href:part4.xhtml] [EPUB;offset:400,href:part4.xhtml]\n"
+            "- [EPUB;offset:50,href:part4.xhtml] [EPUB;offset:150,href:part4.xhtml]\n";
+        REQUIRE(file2.write(reinterpret_cast<const uint8_t *>(rangeLog.data()), rangeLog.size()) ==
+                rangeLog.size());
+        file2.close();
+
+        REQUIRE(store.loadActiveBookmarks(readable, bookmarks));
+        REQUIRE(bookmarks.size() == 1);
+        REQUIRE(*bookmarks[0] == EPubPlace(200, "part4.xhtml"));
     }
 
     SECTION("Contents displays active bookmarks inline and records jumps to them") {

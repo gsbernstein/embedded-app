@@ -820,10 +820,12 @@ auto LocalStore::loadActiveBookmarks(const std::shared_ptr<Readable> &readable,
             continue;
         }
         if (bookmark.status == BOOKMARK_ON) {
-            bool exists = std::any_of(active.begin(), active.end(), [&first](const auto &entry) {
+            auto it = std::find_if(active.begin(), active.end(), [&first](const auto &entry) {
                 return *entry.firstPlace == *first;
             });
-            if (!exists) {
+            if (it != active.end()) {
+                it->lastPlace = last;
+            } else {
                 active.push_back({first, last});
             }
         } else if (bookmark.status == BOOKMARK_OFF) {
@@ -836,16 +838,20 @@ auto LocalStore::loadActiveBookmarks(const std::shared_ptr<Readable> &readable,
                 if (entry.firstPlace->getHRef() != first->getHRef()) {
                     return false;
                 }
-                uint32_t midpoint = entry.firstPlace->getOffset();
+                const uint32_t start = entry.firstPlace->getOffset();
+                uint32_t midpoint = start;
                 if (entry.lastPlace && entry.lastPlace->getHRef() == entry.firstPlace->getHRef() &&
-                    entry.lastPlace->getOffset() >= midpoint) {
-                    midpoint += (entry.lastPlace->getOffset() - midpoint) / 2;
+                    entry.lastPlace->getOffset() >= start) {
+                    midpoint += (entry.lastPlace->getOffset() - start) / 2;
                 }
-                if (last && last->getHRef() == first->getHRef() &&
-                    last->getOffset() >= first->getOffset()) {
-                    return midpoint >= first->getOffset() && midpoint <= last->getOffset();
-                }
-                return midpoint >= first->getOffset();
+                auto inUnsetRange = [&first, &last](uint32_t offset) {
+                    if (last && last->getHRef() == first->getHRef() &&
+                        last->getOffset() >= first->getOffset()) {
+                        return offset >= first->getOffset() && offset <= last->getOffset();
+                    }
+                    return offset >= first->getOffset();
+                };
+                return inUnsetRange(start) || inUnsetRange(midpoint);
                              }),
                          active.end());
         }

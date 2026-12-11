@@ -2,6 +2,7 @@
 
 #include <StringUtil/StringUtil.hpp>
 #include <algorithm>
+#include <string_view>
 #include <unordered_map>
 
 #include "Displays/TextInsets.hpp"
@@ -90,15 +91,33 @@ void ReadableTableOfContentsScreen::loadMenuItems() {
     if (!localStore_.loadActiveBookmarks(readable_, bookmarks)) {
         log_w("Failed to load active bookmarks for %s", readable_->uuid.c_str());
     }
+    auto stripFragment = [](std::string_view href) -> std::string_view {
+        auto hashPos = href.find('#');
+        return hashPos == std::string_view::npos ? href : href.substr(0, hashPos);
+    };
     for (const auto &bookmarkPlace : bookmarks) {
         auto chapterIdx = epubFile->getChapterIdx(bookmarkPlace->getHRef());
+        bool matchedByFragmentFallback = false;
+        const auto bookmarkBaseHref = stripFragment(bookmarkPlace->getHRef());
+        if (chapterIdx < 0 || static_cast<size_t>(chapterIdx) >= toc.size() ||
+            stripFragment(toc[static_cast<size_t>(chapterIdx)].href) != bookmarkBaseHref) {
+            for (size_t i = 0; i < toc.size(); ++i) {
+                if (stripFragment(toc[i].href) == bookmarkBaseHref) {
+                    chapterIdx = static_cast<decltype(chapterIdx)>(i);
+                    matchedByFragmentFallback = true;
+                    break;
+                }
+            }
+        }
         if (chapterIdx < 0 || static_cast<size_t>(chapterIdx) >= toc.size()) {
             log_d("Bookmark not found in TOC, skipping: %s", bookmarkPlace->getHRef().c_str());
             continue;
         }
         auto spineIdx = renderer_.getStreamPlace(bookmarkPlace).getSpineIdx();
-        uint32_t previousSpineOffset =
-            spineIdx >= 0 ? epubFile->getOffsetPreviousSpineItemsInChapter(spineIdx) : 0;
+        uint32_t previousSpineOffset = 0;
+        if (!matchedByFragmentFallback && spineIdx >= 0) {
+            previousSpineOffset = epubFile->getOffsetPreviousSpineItemsInChapter(spineIdx);
+        }
         uint32_t pageOffset =
             toc[chapterIdx].epubOffset + previousSpineOffset + bookmarkPlace->getOffset();
         bookmarksByChapter[static_cast<size_t>(chapterIdx)].push_back({bookmarkPlace, pageOffset});
