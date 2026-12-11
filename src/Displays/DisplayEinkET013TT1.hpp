@@ -77,6 +77,9 @@ public:
 #endif
 
     void sendCurrentScreenToSerial(bool screenshot = false) const override;
+    [[nodiscard]] auto copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
+                                                  uint16_t &outWidth, uint16_t &outHeight) const
+        -> bool override;
 
 protected:
     [[nodiscard]] auto nativeWidth() const -> uint16_t override { return CONFIG_DISPLAY_WIDTH; }
@@ -96,5 +99,4 @@ protected:
     bool fullRefreshNext_ = false;
     uint16_t au4Count_ = 0;
     uint16_t numPartials_ = 0;
-    unsigned long firstPartialTime_ = 0;
 };

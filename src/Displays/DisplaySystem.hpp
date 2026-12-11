@@ -2,6 +2,8 @@
 
 #include <Adafruit_GFX.h>
 #include <Renderer/RendererDisplay.hpp>
+#include <Spiram/Allocator.hpp>
+#include <Spiram/Vector.hpp>
 #include <StringUtil/StringUtil.hpp>
 #include <array>
 #include <freertos/FreeRTOS.h>
@@ -104,6 +106,14 @@ public:
     bool mirrorToSerial = false;
 
     virtual void sendCurrentScreenToSerial(bool screenshot = false) const {}
+
+    // Copy the currently displayed screen into an 8-bit grayscale buffer (row-major, 1 byte/pixel,
+    // 0=black, 255=white). Returns false if capture is not supported by this display backend.
+    [[nodiscard]] virtual auto copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
+                                                          uint16_t &outWidth,
+                                                          uint16_t &outHeight) const -> bool {
+        return false;
+    }
 
     // MARK: - Required virtual methods that subclasses must implement
     enum UpdateType {

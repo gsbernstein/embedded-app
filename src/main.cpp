@@ -12,13 +12,17 @@
 #endif
 
 #include <StringUtil/StringUtil.hpp>
+#include <chrono>
+#include <condition_variable>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <mutex>
 
 #include "Communications/BackgroundSync.hpp"
 #include "Communications/FileTransfer.hpp"
 #include "Communications/WiFi.hpp"
 #include "Inputs/RemoteInput.hpp"
+#include "Inputs/SimultaneousPressDetector.hpp"
 #include "Misc/Battery.hpp"
 #include "Misc/BootError.hpp"
 #include "Misc/BootLoopDetection.hpp"
@@ -32,6 +36,7 @@
 #include "Storage/CrashReportWriter.hpp"
 #include "Storage/LocalStore.hpp"
 #include "Storage/PreferencesStore.hpp"
+#include "Storage/ScreenshotStore.hpp"
 #include "Storage/SolDrm.hpp"
 #include "UI/ChargingScreen.hpp"
 #include "UI/OverTempScreen.hpp"
@@ -141,6 +146,55 @@ WiFi wiFi(telemetry, prefs);
 
 DirectCommand directCommand(usbSerial, fileSystem, powerManager);
 FileTransfer fileTransferListener(fileSystem, localStore, usbSerial, directCommand);
+ScreenshotStore screenshotStore(fileSystem);
+#if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
+// Some remotes send Left+Right as separate presses instead of a combined
+// multi-button code; this synthesizes the screenshot shortcut for them.
+SimultaneousPressDetector simultaneousPressDetector;
+#endif
+
+auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSize) -> bool {
+    auto *uiQueue = DispatchGetUiQueue(false);
+    if (uiQueue == nullptr) {
+        return false;
+    }
+    if (uiQueue->isInQueue()) {
+        return rootUi.captureScreenshot(savedFilename, savedSize);
+    }
+    struct SyncState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        bool ok = false;
+        std::string filename;
+        size_t size = 0;
+    };
+    auto state = std::make_shared<SyncState>();
+    uiQueue->dispatch([state]() {
+        std::string name;
+        size_t sz = 0;
+        const bool ok = rootUi.captureScreenshot(&name, &sz);
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->ok = ok;
+            state->filename = std::move(name);
+            state->size = sz;
+            state->done = true;
+        }
+        state->cv.notify_one();
+    });
+    std::unique_lock<std::mutex> lock(state->mutex);
+    if (!state->cv.wait_for(lock, std::chrono::seconds(5), [&state]() { return state->done; })) {
+        return false;
+    }
+    if (savedFilename != nullptr) {
+        *savedFilename = state->filename;
+    }
+    if (savedSize != nullptr) {
+        *savedSize = state->size;
+    }
+    return state->ok;
+}
 
 bool bootCompleted = false;
 
@@ -153,6 +207,18 @@ void UIInnerLoop(RemoteCommand command) {
     powerManager.userActivity();
     rootUi.loop(command);
 }
+
+#if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
+auto deliverRemoteCommand(RemoteCommand command) -> void {
+    DispatchGetUiQueue()->dispatch([command]() {
+        if (bootCompleted) {
+            UIInnerLoop(command);
+        } else {
+            log_w("Ignoring user input until boot completes");
+        }
+    });
+}
+#endif
 
 // Task for all periodic things that need to run ~1Hz. Polling tasks should be grouped here so that
 // they all complete in a tight loop, thus maximizing sleep time.
@@ -478,14 +544,16 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     }
 
 #if CONFIG_USE_TURN_TOUCH_REMOTE || CONFIG_USE_BLE_SERVER_REMOTE
+    // The detector holds the first press of a potential Left+Right chord:
+    // feed() returns NONE while a press is held and SCREENSHOT when the chord
+    // completes, so no navigation event sneaks in ahead of the screenshot.
+    // Held lone presses are delivered by the flush-timer callback.
+    simultaneousPressDetector.setHeldPressCallback(&deliverRemoteCommand);
     auto remoteCallback = [](RemoteCommand command) {
-        DispatchGetUiQueue()->dispatch([command]() {
-            if (bootCompleted) {
-                UIInnerLoop(command);
-            } else {
-                log_w("Ignoring user input until boot completes");
-            }
-        });
+        command = simultaneousPressDetector.feed(command, static_cast<uint32_t>(Millis()));
+        if (command != RemoteCommand::NONE) {
+            deliverRemoteCommand(command);
+        }
     };
 #endif
 
@@ -516,6 +584,8 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
         bootErrors.push_back({.type = BootError::Type::BLESindarin});
     }
 #endif
+
+    rootUi.setScreenshotStore(&screenshotStore);
 
 #if CONFIG_USE_BLE_SERVER_IMPROV
     // NOTE(john): It might make sense at some point to consolidate everything
@@ -661,6 +731,8 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     GoodBootTimer();
 
     bootCompleted = true;
+
+    screenshotStore.registerCommands(directCommand, CaptureScreenshotFromBackground);
 
     // The following commands can run after app_main has completed
     directCommand.addCommandHandler([](const std::string &command, const std::string &payload,

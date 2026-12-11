@@ -50,7 +50,10 @@ public:
         setFrame(defaultFrameRect().inset(-5));
 
         draw();
-        display.updateDisplay();
+        // Partial refresh so the popup overlays the current screen instead of
+        // wiping it with a full-screen refresh. The e-ink driver still forces
+        // an occasional full refresh to limit ghosting.
+        display.updateDisplay(DisplaySystem::UpdateType::PARTIAL);
     }
 
     void processCommand(RemoteCommand command) override {
