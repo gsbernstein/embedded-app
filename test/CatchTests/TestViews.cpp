@@ -248,6 +248,8 @@ TEST_CASE("First few screens render correctly and handle remote commands") {
         SendRemoteCommand(DOWN);
         WAIT_FOR_DRAW(display, false);
         ASSERT_VIEW_UNCHANGED(display, "DawnToC2");
+        SendRemoteCommand(DOWN);
+        WAIT_FOR_DRAW(display);
         SendRemoteCommand(ENTER);
         WAIT_FOR_DRAW(display, false);
 
@@ -477,6 +479,7 @@ TEST_CASE("Test some views independently") {
             auto readablesJsonDoc = LoadJsonDoc(fileSystem, "/readables.json");
             auto prefs = PreferencesStore();
             readable->fromJson((*readablesJsonDoc)["readables"][1]);
+            fileSystem.remove(readable->bookmarkFilePath());
 
             Renderer renderer(*display, display->defaultTextRect(), FontHandle{&fontFace0});
             auto [path, size] = LocalStore::readableFilePathForReading(fileSystem, readable);

@@ -792,6 +792,78 @@ auto LocalStore::recordNavigationJump(const std::shared_ptr<Readable> &readable,
     return true;
 }
 
+auto LocalStore::loadActiveBookmarks(const std::shared_ptr<Readable> &readable,
+                                     SpiramVector<std::shared_ptr<EPubPlace>> &bookmarks) const
+    -> bool {
+    bookmarks.clear();
+    const auto path = readable->bookmarkFilePath();
+    if (!fileSystem.exists(path)) {
+        return true;
+    }
+    auto file = fileSystem.open(path, FILE_READ, false);
+    if (!file) {
+        log_e("Failed to open bookmarks: %s", path.c_str());
+        return false;
+    }
+    defer { file.close(); };
+
+    struct ActiveBookmarkRange {
+        std::shared_ptr<EPubPlace> firstPlace;
+        std::shared_ptr<EPubPlace> lastPlace;
+    };
+    SpiramVector<ActiveBookmarkRange> active;
+    LocalBookmark bookmark;
+    while (ReadOneBookmark(file, bookmark)) {
+        auto first = std::dynamic_pointer_cast<EPubPlace>(bookmark.firstPlace);
+        auto last = std::dynamic_pointer_cast<EPubPlace>(bookmark.lastPlace);
+        if (!first || first->getHRef().empty() || first->isZero()) {
+            continue;
+        }
+        if (bookmark.status == BOOKMARK_ON) {
+            auto it = std::find_if(active.begin(), active.end(), [&first](const auto &entry) {
+                return *entry.firstPlace == *first;
+            });
+            if (it != active.end()) {
+                it->lastPlace = last;
+            } else {
+                active.push_back({first, last});
+            }
+        } else if (bookmark.status == BOOKMARK_OFF) {
+            active.erase(std::remove_if(
+                             active.begin(), active.end(),
+                             [&first, &last](const auto &entry) {
+                if (*entry.firstPlace == *first) {
+                    return true;
+                }
+                if (entry.firstPlace->getHRef() != first->getHRef()) {
+                    return false;
+                }
+                const uint32_t start = entry.firstPlace->getOffset();
+                uint32_t midpoint = start;
+                if (entry.lastPlace && entry.lastPlace->getHRef() == entry.firstPlace->getHRef() &&
+                    entry.lastPlace->getOffset() >= start) {
+                    midpoint += (entry.lastPlace->getOffset() - start) / 2;
+                }
+                auto inUnsetRange = [&first, &last](uint32_t offset) {
+                    if (last && last->getHRef() == first->getHRef() &&
+                        last->getOffset() >= first->getOffset()) {
+                        return offset >= first->getOffset() && offset <= last->getOffset();
+                    }
+                    return offset >= first->getOffset();
+                };
+                return inUnsetRange(start) || inUnsetRange(midpoint);
+                             }),
+                         active.end());
+        }
+    }
+
+    bookmarks.reserve(active.size());
+    for (const auto &entry : active) {
+        bookmarks.push_back(entry.firstPlace);
+    }
+    return true;
+}
+
 void LocalStore::resetReadablesPlacemarkChanged(const ReadablesVector &readables) {
     auto modelType = this->readablesModelType(const_cast<ReadablesVector &>(readables));
 
