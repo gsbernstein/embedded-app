@@ -163,7 +163,12 @@ void RootUI::showTemporaryMessage(const std::string &msg, const std::function<vo
         // We do this because we want to ensure that the cleanup function is called after the screen
         // is popped. A little unintuitive, but it's what the interface needs (see
         // popAndSetIndexOrDone -- if we did that first, there'd be an extra pop).
-        popScreen();
+        // Pop without clearDisplay: on e-ink that flag forces a whole-screen
+        // full waveform on the next update, which turns the popup dismissal
+        // into a jarring full refresh. The popup renders via PARTIAL, so
+        // dismissal should stay an overlay too; ghosting is still bounded by
+        // the driver's partial-refresh counter.
+        popScreen(false);
         cleanupFunc();
     });
     pushScreen(msgPopup);
@@ -175,6 +180,13 @@ void RootUI::showTemporaryMessage(const std::string &msg, const std::function<vo
 // NOLINTNEXTLINE(readability-function-size): It's big, I know
 void RootUI::setup(LocalStore &localStore, FileSystem &fileSystem,
                    LightingController &lightingController) {
+
+    display_.setMaxPartialRefreshes(
+        static_cast<uint16_t>(std::max(1, prefs_.maxPartialRefreshes.get().value_or(
+                                              DisplaySystem::DEFAULT_MAX_PARTIAL_REFRESHES))));
+
+    display_.setMaxPartialRefreshes(static_cast<uint16_t>(std::max(
+        1, prefs_.maxPartialRefreshes.get().value_or(DisplaySystem::DEFAULT_MAX_PARTIAL_REFRESHES))));
 
     auto lastMagReading = power_.getLastMagReading();
 

@@ -1,5 +1,7 @@
 #include "ExperimentalMenuScreen.hpp"
 
+#include <array>
+
 #include "Misc/Platform.hpp"
 #include "UI/Fonts.hpp"
 
@@ -93,7 +95,7 @@ void ExperimentalMenuScreen::render(DisplaySystem &display) {
     setFrame(defaultFrameRect());
     draw();
     if (firstLoad_) {
-        display.updateDisplay(DisplaySystem::UpdateType::FULL, false);
+        display.updateDisplay(DisplaySystem::UpdateType::PARTIAL, false);
         firstLoad_ = false;
     }
     menuView_.drawFastElements();
@@ -178,6 +180,39 @@ void ExperimentalMenuScreen::populateMenuItems() {
         setNeedsRerender();
         },
         [this]() -> bool { return prefs_.altPageAdvance.get().value_or(0) != 0; }));
+
+    int currentMaxPartials =
+        prefs_.maxPartialRefreshes.get().value_or(DisplaySystem::DEFAULT_MAX_PARTIAL_REFRESHES);
+    addMenuItem(std::make_shared<MenuItemSingleLine>(
+        StringFormat("Partial Refresh Limit (%d)", currentMaxPartials),
+        [this, currentMaxPartials]() {
+        auto limitMenu = std::make_shared<GenericSettingsMenuScreen>(display_, "Advanced Features");
+        static constexpr std::array<int, 5> limits = {10, 25, 50, 100, 200};
+        size_t selectedIdx = 2; // Default 50
+        for (size_t i = 0; i < limits.size(); ++i) {
+            int limit = limits[i];
+            if (limit == currentMaxPartials) {
+                selectedIdx = i;
+            }
+            limitMenu->addMenuItem(std::make_shared<MenuItemCheckable>(
+                StringFormat("%d", limit),
+                [this, limit]() {
+                prefs_.maxPartialRefreshes.set(limit);
+                display_.setMaxPartialRefreshes(static_cast<uint16_t>(limit));
+                back();
+                regenerateMenuItems();
+                setFirstLoad();
+                setNeedsRerender();
+                },
+                [this, limit]() -> bool {
+                    return prefs_.maxPartialRefreshes.get().value_or(
+                               DisplaySystem::DEFAULT_MAX_PARTIAL_REFRESHES) == limit;
+                }));
+        }
+        limitMenu->setSelectedIndex(selectedIdx);
+        limitMenu->setBackCallback([this]() { back(); });
+        pushScreen_(limitMenu);
+        }));
 
     // Helper function to convert 24h to 12h format with AM/PM
     auto formatTime = [](int hour) -> std::string {
