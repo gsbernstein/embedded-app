@@ -645,8 +645,9 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
                     compileTime.empty()
                         ? StringFormat("Updated firmware to\n%s\n\nPress any button to continue",
                                        GitVersionString())
-                        : StringFormat("Updated firmware to\n%s\n%s\n\nPress any button to continue",
-                                       GitVersionString(), compileTime.c_str());
+                        : StringFormat(
+                              "Updated firmware to\n%s\n%s\n\nPress any button to continue",
+                              GitVersionString(), compileTime.c_str());
                 rootUi.showTemporaryMessage(
                     msg, []() { prefs.justUpdatedFirmware.set(false); },
                     TEMP_MSG_DURATION_NO_CLOSE);
@@ -700,6 +701,7 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
             return true;
         } else if (command == "SCREENSHOT") {
             myDisplay.sendCurrentScreenToSerial(true);
+            return true;
         } else if (command == "GRID") {
             txLine(command);
             DispatchGetUiQueue()->dispatch([]() {

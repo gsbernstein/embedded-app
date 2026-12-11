@@ -1,6 +1,8 @@
 
 #include "TextTruncation.hpp"
 
+#include <algorithm>
+
 auto Utf8Substr(const std::string &str, unsigned int start, size_t leng) -> std::string {
     if (leng == 0) {
         return "";
@@ -79,17 +81,29 @@ auto TruncateStringToFitEstimateImpl(DisplaySystem &display, Font *font, const s
     const std::string ellipsis = "…"; // Unicode ellipsis character
     uint16_t ellipsisWidth, ellipsisHeight;
     display.getTextSize(ellipsis, &ellipsisWidth, &ellipsisHeight, font);
+    if (ellipsisWidth > maxWidth) {
+        return "";
+    }
 
     // Make an educated guess about how many characters we can fit in the space
-    int estimatedEnd = static_cast<int>(str.size()) * maxWidth / initialWidth - 2;
+    int maxEnd = static_cast<int>(str.size());
+    int estimatedEnd =
+        initialWidth > 0 ? static_cast<int>(str.size()) * maxWidth / initialWidth - 2 : 0;
+    estimatedEnd = std::clamp(estimatedEnd, 0, maxEnd);
     display.getTextSize(Utf8Substr(str, 0, estimatedEnd), &w, &h, font);
     // Search up or down until we find the right size
     bool up = w + ellipsisWidth < maxWidth;
 
     while (true) {
         if (up) {
+            if (estimatedEnd >= maxEnd) {
+                break;
+            }
             estimatedEnd++;
         } else {
+            if (estimatedEnd <= 0) {
+                break;
+            }
             estimatedEnd--;
         }
         display.getTextSize(Utf8Substr(str, 0, estimatedEnd), &w, &h, font);
@@ -99,10 +113,10 @@ auto TruncateStringToFitEstimateImpl(DisplaySystem &display, Font *font, const s
             // Too big, back off one character
             estimatedEnd--;
             break;
-        };
-        if (!up && w < maxWidth) {
+        }
+        if (!up && w <= maxWidth) {
             break;
-        };
+        }
     }
 
     return Utf8Substr(str, 0, estimatedEnd) + ellipsis;
