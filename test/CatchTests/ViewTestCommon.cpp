@@ -227,7 +227,8 @@ static auto RepoRelative(const std::string &absolutePath) -> std::string {
 }
 
 // TODO: How do we use the test name also for the key
-auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key) -> ViewTestResult {
+auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key, ScreenSide eye,
+                        bool acknowledgeDraw) -> ViewTestResult {
     log_i("Checking view unchanged for %s", key.c_str());
     auto directory = GetDirectory();
     ViewTestResult result = {
@@ -242,17 +243,22 @@ auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key) -> ViewTe
         std::filesystem::path(result.renderedImagePath).parent_path());
 
     defer {
-        // Before returning, allow the display to continue
-        uint8_t out;
-        xQueueReceiveFromISR(display.renderQueue(), &out, nullptr);
+        if (acknowledgeDraw) {
+            // Before returning, allow the display to continue
+            uint8_t out;
+            xQueueReceiveFromISR(display.renderQueue(), &out, nullptr);
+        }
     };
+
+    uint8_t *pixels =
+        eye == ScreenSide::Right ? display.rightBuffer().get() : display.buffer().get();
 
     log_i("Saving image to %s (width=%d, height=%d)",
           RepoRelative(result.renderedImagePath).c_str(), CONFIG_DISPLAY_WIDTH,
           CONFIG_DISPLAY_HEIGHT);
 
     if (!stbi_write_png(result.renderedImagePath.c_str(), CONFIG_DISPLAY_WIDTH,
-                        CONFIG_DISPLAY_HEIGHT, 1, display.buffer().get(), 0)) {
+                        CONFIG_DISPLAY_HEIGHT, 1, pixels, 0)) {
         log_e("Unable to save rendered image to %s",
               RepoRelative(result.renderedImagePath).c_str());
     }
@@ -289,8 +295,8 @@ auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key) -> ViewTe
     for (int x = 0; x < width; x++) {
         for (int y = 0; y < height; y++) {
             int index = (y * width) + x;
-            diffData[index] = abs(data[index] - display.buffer()[index]);
-            if (data[index] != display.buffer()[index]) {
+            diffData[index] = abs(data[index] - pixels[index]);
+            if (data[index] != pixels[index]) {
                 result.passed = false;
             }
         }
@@ -327,9 +333,9 @@ auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key) -> ViewTe
     return result;
 }
 
-auto CheckViewUnchanged(std::shared_ptr<DisplayEinkET013TT1> display, std::string key)
-    -> ViewTestResult {
-    return CheckViewUnchanged(*display, key);
+auto CheckViewUnchanged(std::shared_ptr<DisplayEinkET013TT1> display, std::string key,
+                        ScreenSide eye, bool acknowledgeDraw) -> ViewTestResult {
+    return CheckViewUnchanged(*display, key, eye, acknowledgeDraw);
 }
 
 auto GetRootDisplay() -> DisplayEinkET013TT1 & { return myDisplay; }
