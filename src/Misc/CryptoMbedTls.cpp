@@ -67,3 +67,26 @@ auto CalculateStringHash(const std::string &input) -> std::string {
 
     return hashString;
 }
+
+auto CalculateBufferHash(const uint8_t *data, size_t len) -> std::string {
+    if (data == nullptr && len > 0) {
+        return "";
+    }
+    mbedtls_md_context_t ctx{};
+    mbedtls_md_init(&ctx);
+    const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (info == nullptr) {
+        mbedtls_md_free(&ctx);
+        return "";
+    }
+
+    unsigned char output[32] = {};
+    bool ok = mbedtls_md_setup(&ctx, info, 0) == 0 && mbedtls_md_starts(&ctx) == 0 &&
+              (len == 0 || mbedtls_md_update(&ctx, data, len) == 0) &&
+              mbedtls_md_finish(&ctx, output) == 0;
+    mbedtls_md_free(&ctx);
+    if (!ok) {
+        return "";
+    }
+    return BytesToHex(output, sizeof(output));
+}

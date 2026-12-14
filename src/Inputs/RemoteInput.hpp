@@ -31,6 +31,7 @@ enum RemoteCommand : int {
     BACK = 0xE,
 
     ANIMATION = 0xF,
+    SCREENSHOT = 0x10,
 
     NONE = -1,
 };

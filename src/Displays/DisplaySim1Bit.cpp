@@ -41,4 +41,21 @@ void DisplaySim1Bit::updateDisplay(DisplaySystem::UpdateType updateType, bool cl
     fullRefreshNext_ = false;
 }
 
+auto DisplaySim1Bit::copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
+                                                uint16_t &outWidth, uint16_t &outHeight) const
+    -> bool {
+    if (!buffer_) {
+        return false;
+    }
+    outWidth = width_;
+    outHeight = height_;
+    const size_t totalPixels = static_cast<size_t>(outWidth) * outHeight;
+    outPixels.resize(totalPixels);
+    for (size_t i = 0; i < totalPixels; i++) {
+        const uint8_t bit = (buffer_[i >> 3] >> (7 - (i & 7))) & 0x01;
+        outPixels[i] = bit != 0 ? 0xFF : 0x00;
+    }
+    return true;
+}
+
 #endif

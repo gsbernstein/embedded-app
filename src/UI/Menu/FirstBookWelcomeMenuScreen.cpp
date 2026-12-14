@@ -39,6 +39,7 @@ void FirstBookWelcomeMenuScreen::processCommand(RemoteCommand command) {
     case RemoteCommand::RIGHT:
     case RemoteCommand::NONE:
     case RemoteCommand::ANIMATION:
+    case RemoteCommand::SCREENSHOT:
         break;
     }
     setNeedsLayout();

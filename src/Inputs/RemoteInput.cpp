@@ -15,10 +15,11 @@ auto DecodePageTurner(uint16_t processed) -> RemoteCommand {
         return RemoteCommand::BACK;
     case PT_S_PRESS:
         return RemoteCommand::DOWN;
-    case PT_MULTI_E_W:
     case PT_C_PRESS:
     case PT_C_HOLD:
         return ENTER;
+    case PT_MULTI_E_W:
+        return RemoteCommand::SCREENSHOT;
     case PT_MULTI_N_E_W:
     case PT_S_HOLD:
     case PT_MULTI_N_S:
@@ -42,6 +43,8 @@ auto CodeToString(RemoteCommand code) -> const char * {
         return "Down";
     case BACK:
         return "Back";
+    case SCREENSHOT:
+        return "Screenshot";
     case NONE:
     default: {
     }

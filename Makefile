@@ -132,6 +132,10 @@ test-accept: test-build
 test-content-sync: test-build
 	./test/CatchTests/build/tests '[content-sync]'
 
+.PHONY: test-screenshots
+test-screenshots: test-build
+	./test/CatchTests/build/tests '[screenshots]'
+
 .PHONY: test-lldb
 test-lldb: test-build
 	lldb ./test/CatchTests/build/tests

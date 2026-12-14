@@ -13,9 +13,10 @@ auto DecodeTurntouch(uint16_t processed) -> RemoteCommand {
         return RemoteCommand::BACK;
     case TT_E_PRESS:
         return RemoteCommand::RIGHT;
-    case TT_MULTI_E_W:
     case TT_N_DOUBLE:
         return RemoteCommand::ENTER;
+    case TT_MULTI_E_W:
+        return RemoteCommand::SCREENSHOT;
     case TT_MULTI_E_N_W:
         // Be careful with the double press codes, since you also get two single press commands
         // immediately before

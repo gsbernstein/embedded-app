@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "Displays/DisplaySystem.hpp"
@@ -18,6 +19,8 @@
 #include "UI/Screen.hpp"
 #include "UI/ScreenStack.hpp"
 
+class ScreenshotStore;
+
 class RootUI : public Screen {
 public:
     RootUI(DisplaySystem &display, PreferencesStore &prefs, PowerManager &power,
@@ -27,6 +30,11 @@ public:
 
     void setup(LocalStore &localStore, FileSystem &fileSystem,
                LightingController &lightingController);
+    void setScreenshotStore(ScreenshotStore *screenshotStore) {
+        screenshotStore_ = screenshotStore;
+    }
+    auto captureScreenshot(std::string *savedFilename = nullptr, size_t *savedSize = nullptr)
+        -> bool;
     void handleBrowse(FileSystem &fileSystem,
                       const std::shared_ptr<GenericSettingsMenuScreen> &fsMenu,
                       const std::string &path = "/");
@@ -96,4 +104,6 @@ protected:
     PowerManager &power_;
     Telemetry &telemetry_;
     std::shared_ptr<SolDrm> solDrm_;
+    ScreenshotStore *screenshotStore_ = nullptr;
+    std::weak_ptr<Screen> screenshotPopup_;
 };
