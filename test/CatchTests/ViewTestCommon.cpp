@@ -227,8 +227,8 @@ static auto RepoRelative(const std::string &absolutePath) -> std::string {
 }
 
 // TODO: How do we use the test name also for the key
-auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key, ScreenSide eye)
-    -> ViewTestResult {
+auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key, ScreenSide eye,
+                        bool acknowledgeDraw) -> ViewTestResult {
     log_i("Checking view unchanged for %s", key.c_str());
     auto directory = GetDirectory();
     ViewTestResult result = {
@@ -243,9 +243,11 @@ auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key, ScreenSid
         std::filesystem::path(result.renderedImagePath).parent_path());
 
     defer {
-        // Before returning, allow the display to continue
-        uint8_t out;
-        xQueueReceiveFromISR(display.renderQueue(), &out, nullptr);
+        if (acknowledgeDraw) {
+            // Before returning, allow the display to continue
+            uint8_t out;
+            xQueueReceiveFromISR(display.renderQueue(), &out, nullptr);
+        }
     };
 
     uint8_t *pixels =
@@ -332,8 +334,8 @@ auto CheckViewUnchanged(DisplayEinkET013TT1 &display, std::string key, ScreenSid
 }
 
 auto CheckViewUnchanged(std::shared_ptr<DisplayEinkET013TT1> display, std::string key,
-                        ScreenSide eye) -> ViewTestResult {
-    return CheckViewUnchanged(*display, key, eye);
+                        ScreenSide eye, bool acknowledgeDraw) -> ViewTestResult {
+    return CheckViewUnchanged(*display, key, eye, acknowledgeDraw);
 }
 
 auto GetRootDisplay() -> DisplayEinkET013TT1 & { return myDisplay; }
