@@ -160,7 +160,7 @@ function formatBytes(bytes) {
 }
 
 function formatShotSubtitle(shot) {
-    const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-(\d+))?\.png$/.exec(shot.name);
+    const m = /^(?:shot-\d+-)?(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-(\d+))?\.png$/.exec(shot.name);
     if (m) {
         const dt = new Date(
             Number(m[1]),

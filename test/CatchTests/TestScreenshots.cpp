@@ -414,7 +414,7 @@ TEST_CASE("ScreenshotProtocol auth, transfer, capture, delete, and disconnect", 
     // CAPTURE creates a second screenshot.
     auto captureResp = CollectProtocolResponse(protocol, 1, "CAPTURE");
     REQUIRE(captureResp.texts.size() == 1);
-    REQUIRE(captureResp.texts[0].rfind("CAPTURE OK shot-000002.png ", 0) == 0);
+    REQUIRE(captureResp.texts[0].rfind("CAPTURE OK shot-0002.png ", 0) == 0);
     REQUIRE(store.count() == 2);
 
     // DEL deletes one screenshot, DEL_ALL deletes the remaining.
