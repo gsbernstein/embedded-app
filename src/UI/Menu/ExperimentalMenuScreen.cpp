@@ -161,6 +161,29 @@ void ExperimentalMenuScreen::populateMenuItems() {
         },
         [this]() -> bool { return prefs_.screenshotShortcutEnabled.get().value_or(false); }));
 
+    if (display_.supportsStereo()) {
+        addMenuItem(std::make_shared<MenuItemSingleLine>("Stereo Depth", [this]() {
+            auto stereoMenu =
+                GenericSettingsMenuScreen::stereoDepthMenu(display_, prefs_, "Advanced");
+            stereoMenu->setBackCallback([this]() {
+                back();
+                setFirstLoad();
+                setNeedsRerender();
+            });
+            pushScreen_(stereoMenu);
+        }));
+        addMenuItem(std::make_shared<MenuItemSingleLine>("Menu Depth", [this]() {
+            auto menuDepthMenu =
+                GenericSettingsMenuScreen::stereoDepthMenu(display_, prefs_, "Advanced", true);
+            menuDepthMenu->setBackCallback([this]() {
+                back();
+                setFirstLoad();
+                setNeedsRerender();
+            });
+            pushScreen_(menuDepthMenu);
+        }));
+    }
+
     // Helper function to convert 24h to 12h format with AM/PM
     auto formatTime = [](int hour) -> std::string {
         if (hour == -1) {
