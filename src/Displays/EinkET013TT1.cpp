@@ -221,7 +221,13 @@ void EinkET013TT1::init() {
     if (timerDelayNs_ == 0) {
         setFramerate(FRAMERATE_DEFAULT);
     }
-    memset(previousBuffers_, 0xFF, sizeof(previousBuffers_));
+    for (auto &buf : previousBuffers_) {
+        if (buf == nullptr) {
+            buf = SpiramArrayPtr<uint8_t>(BUFFER_SIZE);
+            assert(buf != nullptr && "Failed to allocate previousBuffers_ in PSRAM");
+        }
+        memset(buf.get(), 0xFF, BUFFER_SIZE);
+    }
 
 #if !CONFIG_DISABLE_POWER_MANAGEMENT
     ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "eink", &freqLock_));
@@ -262,8 +268,8 @@ void EinkET013TT1::setBorder(BorderSetting border) {
 }
 
 void EinkET013TT1::clear(const EinkET013TT1Waveform &waveform) {
-    update(waveform, previousBuffers_[0], INT32_MAX, BC_WAVEFORM_NONE, ScreenSide::Both,
-           EinkBox::zero(), previousBuffers_[1]);
+    update(waveform, previousBuffers_[0].get(), INT32_MAX, BC_WAVEFORM_NONE, ScreenSide::Both,
+           EinkBox::zero(), previousBuffers_[1].get());
 }
 
 auto EinkET013TT1::checkScreenStatus(ScreenSide screen, const PumpStatus &pumpStatus,
@@ -526,10 +532,10 @@ void EinkET013TT1::updateInternal(const EinkET013TT1Waveform &waveform, const ui
 
     // Move new buffers to be previous buffers
     if ((screen & ScreenSide::Left) != 0) {
-        memcpy(previousBuffers_[0], leftBuffer, BUFFER_SIZE);
+        memcpy(previousBuffers_[0].get(), leftBuffer, BUFFER_SIZE);
     }
     if ((screen & ScreenSide::Right) != 0) {
-        memcpy(previousBuffers_[1], rightBuffer, BUFFER_SIZE);
+        memcpy(previousBuffers_[1].get(), rightBuffer, BUFFER_SIZE);
     }
     previousBorder_ = border_;
 }

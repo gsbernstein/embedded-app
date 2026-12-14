@@ -1,5 +1,8 @@
 #pragma once
 
+#include <Spiram/Memory.hpp>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 
 #include "DisplaySystem.hpp"
@@ -17,7 +20,16 @@ static_assert(CONFIG_DISPLAY_HEIGHT % 8 == 0, "CONFIG_DISPLAY_HEIGHT must be a m
 // safely through a final subclass.
 class EyeCanvas final : public GFXcanvas1 {
 public:
-    using GFXcanvas1::GFXcanvas1;
+    EyeCanvas(uint16_t w, uint16_t h) : GFXcanvas1(w, h) {
+#if !SIMULATOR && CONFIG_SPIRAM
+        const size_t bytes = ((static_cast<size_t>(w) + 7) / 8) * h;
+        if (auto *psramBuf = static_cast<uint8_t *>(SpiramMalloc(bytes))) {
+            memset(psramBuf, 0, bytes);
+            free(buffer);
+            buffer = psramBuf;
+        }
+#endif
+    }
 };
 
 class DisplayEinkET013TT1 : public DisplaySystem {
@@ -118,7 +130,7 @@ protected:
                       EinkBox box = EinkBox::zero());
 
     // Frame buffer for the left eye, or both eyes when not in stereo
-    GFXcanvas1 gfxCanvas_;
+    EyeCanvas gfxCanvas_;
     // Frame buffer for the right eye, only allocated while in stereo
     std::optional<EyeCanvas> rightCanvas_;
     // The canvas currently being drawn to (gfxClass_ points at it as well)

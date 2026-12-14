@@ -1,8 +1,10 @@
 #pragma once
 
+#include <Spiram/Memory.hpp>
 #include <array>
 #include <cstdint>
 #include <driver/spi_master.h>
+#include <memory>
 #include <string>
 #if !CONFIG_DISABLE_POWER_MANAGEMENT
 #include <esp_pm.h>
@@ -96,7 +98,7 @@ public:
     void beginPowerOn();
 
     // The last image sent to the left eye
-    [[nodiscard]] auto getBuffer() const -> const uint8_t * { return previousBuffers_[0]; }
+    [[nodiscard]] auto getBuffer() const -> const uint8_t * { return previousBuffers_[0].get(); }
 
     // Permanently shut down the display for this execution.
     void shutdown();
@@ -146,7 +148,7 @@ protected:
 
     static constexpr size_t BUFFER_SIZE = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT / 8;
     // Last image sent to each eye: [0] is left, [1] is right
-    uint8_t previousBuffers_[2][BUFFER_SIZE]{};
+    std::array<std::shared_ptr<uint8_t[]>, 2> previousBuffers_;
 
     uint32_t updateStartTime_ = 0;
     float timerDelayNs_ = 0;
