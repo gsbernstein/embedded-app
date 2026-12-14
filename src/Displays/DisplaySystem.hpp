@@ -182,6 +182,13 @@ public:
 
     // MARK: - Potentially overridable methods for configuring partial refresh
 
+    static constexpr uint16_t DEFAULT_MAX_PARTIAL_REFRESHES = 50;
+
+    virtual void setMaxPartialRefreshes(uint16_t maxPartials) { (void)maxPartials; }
+    [[nodiscard]] virtual auto maxPartialRefreshes() const -> uint16_t {
+        return DEFAULT_MAX_PARTIAL_REFRESHES;
+    }
+
     virtual void setPartialRefresh();
     void unsetPartialRefresh();
     [[nodiscard]] auto getPartialRefresh() const -> int;
