@@ -130,8 +130,9 @@ popup tabs and works in both light and dark mode without inverted selection back
 Advanced Features → Stereo Depth adds a persistent offset to the entire interface, including
 reading. Choose −64 to +64 pixels in steps of four; positive values move forward, negative values
 move back, and 0 is off (the default). Advanced Features → Menu Depth configures the in-book popup
-depth (`0`–`4` pixels, default `1`). Popup depth is added to the global offset. Shifted edge pixels
-are clipped and exposed edges use the current background color.
+depth (`0`–`4` pixels, default `1`). Popup and demo depth is added to the global offset. Shifted
+edge pixels are clipped and exposed edges use the current background color. Stereo Test is the
+first Debug item.
 
 The in-book Popup tab includes History and Bookmark.
 Style and System omit the page/time footer.
