@@ -109,8 +109,7 @@ TEST_CASE("Simultaneous Left+Right press synthesis", "[screenshots]") {
     REQUIRE(detector.flush(999999) == RemoteCommand::NONE);
 }
 
-TEST_CASE("SimultaneousPressDetector disabled bypasses hold and suppresses screenshot",
-          "[screenshots]") {
+TEST_CASE("SimultaneousPressDetector disabled bypasses hold", "[screenshots]") {
     SimultaneousPressDetector detector;
     std::vector<RemoteCommand> delivered;
     detector.setHeldPressCallback([&delivered](RemoteCommand cmd) { delivered.push_back(cmd); });
@@ -125,8 +124,8 @@ TEST_CASE("SimultaneousPressDetector disabled bypasses hold and suppresses scree
             RemoteCommand::NONE);
     REQUIRE(delivered.empty());
 
-    // Combined hardware SCREENSHOT code is also suppressed when disabled.
-    REQUIRE(detector.feed(RemoteCommand::SCREENSHOT, 2000, false) == RemoteCommand::NONE);
+    // Combined hardware SCREENSHOT code passes through untouched (RootUI gates it).
+    REQUIRE(detector.feed(RemoteCommand::SCREENSHOT, 2000, false) == RemoteCommand::SCREENSHOT);
 
     // If a press was held while enabled and the setting is disabled before the
     // next press arrives, the held press is flushed in order before returning the
