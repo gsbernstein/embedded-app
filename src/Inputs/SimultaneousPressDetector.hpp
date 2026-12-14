@@ -45,8 +45,11 @@ public:
     // Left/Right presses are held: returns RemoteCommand::NONE while held,
     // RemoteCommand::SCREENSHOT when a Left+Right chord completes, or the held
     // command when it is superseded by a same-button repeat or an expired hold.
-    auto feed(RemoteCommand command, uint32_t nowMs) -> RemoteCommand {
-        if (command != RemoteCommand::LEFT && command != RemoteCommand::RIGHT) {
+    // When `enabled` is false, Left/Right pass through immediately without
+    // holding, any previously held press is flushed via heldPressCallback_, and
+    // RemoteCommand::SCREENSHOT is suppressed (returns RemoteCommand::NONE).
+    auto feed(RemoteCommand command, uint32_t nowMs, bool enabled = true) -> RemoteCommand {
+        if (!enabled || (command != RemoteCommand::LEFT && command != RemoteCommand::RIGHT)) {
             RemoteCommand held = RemoteCommand::NONE;
             std::function<void(RemoteCommand)> cb;
             {
@@ -65,6 +68,9 @@ public:
                 if (cb != nullptr) {
                     cb(held);
                 }
+            }
+            if (!enabled && command == RemoteCommand::SCREENSHOT) {
+                return RemoteCommand::NONE;
             }
             return command;
         }

@@ -558,7 +558,9 @@ extern "C" void app_main(void) { // NOLINT(readability-identifier-naming)
     // Held lone presses are delivered by the flush-timer callback.
     simultaneousPressDetector.setHeldPressCallback(&deliverRemoteCommand);
     auto remoteCallback = [](RemoteCommand command) {
-        command = simultaneousPressDetector.feed(command, static_cast<uint32_t>(Millis()));
+        const bool screenshotEnabled = prefs.screenshotShortcutEnabled.get().value_or(false);
+        command = simultaneousPressDetector.feed(command, static_cast<uint32_t>(Millis()),
+                                                 screenshotEnabled);
         if (command != RemoteCommand::NONE) {
             deliverRemoteCommand(command);
         }
