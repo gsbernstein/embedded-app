@@ -110,11 +110,10 @@ public:
                 }
             }
             if (releaseHeld) {
-                if (deliver == RemoteCommand::NONE) {
-                    deliver = command;
-                } else if (cb != nullptr) {
-                    cb(command);
+                if (deliver != RemoteCommand::NONE && cb != nullptr) {
+                    cb(deliver);
                 }
+                deliver = command;
             }
         }
 #endif
