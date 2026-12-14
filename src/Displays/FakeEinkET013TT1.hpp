@@ -80,7 +80,9 @@ public:
 
     void setSkipSignalling(bool skip) { skipSignalling_ = skip; }
 
-    auto getBuffer() const -> const uint8_t * { return previousBuffers_[0]; }
+    [[nodiscard]] auto getBuffer(ScreenSide eye = ScreenSide::Left) const -> const uint8_t * {
+        return previousBuffers_[eye == ScreenSide::Right ? 1 : 0];
+    }
 
     void shutdown() {}
 

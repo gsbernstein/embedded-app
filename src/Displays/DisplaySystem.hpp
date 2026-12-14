@@ -116,6 +116,12 @@ public:
         return false;
     }
 
+    // Copy the currently displayed screen back into the drawing frame buffer so an overlay
+    // (e.g. a modal popup) can draw on top of existing screen content instead of a blank frame.
+    // Returns true if the current screen was restored, false if unsupported or no frame has been
+    // displayed.
+    virtual auto copyCurrentScreenToFrameBuffer() -> bool { return false; }
+
     // MARK: - Required virtual methods that subclasses must implement
     enum UpdateType {
         UNSPECIFIED,

@@ -27,6 +27,7 @@ void DisplaySim24Bit::updateDisplay(DisplaySystem::UpdateType updateType, bool c
 
     // Double buffer so we can start writing the next frame buffer while this one is getting drawn
     memcpy(buffer_.get(), gfxCanvas_.getBuffer(), gfxCanvas_.width() * gfxCanvas_.height() * 3);
+    hasDisplayedFrame_ = true;
 
     if (!skipSignalling_) {
         uint8_t in = 1;
@@ -39,6 +40,14 @@ void DisplaySim24Bit::updateDisplay(DisplaySystem::UpdateType updateType, bool c
     }
 
     fullRefreshNext_ = false;
+}
+
+auto DisplaySim24Bit::copyCurrentScreenToFrameBuffer() -> bool {
+    if (!hasDisplayedFrame_ || !buffer_ || gfxCanvas_.getBuffer() == nullptr) {
+        return false;
+    }
+    memcpy(gfxCanvas_.getBuffer(), buffer_.get(), gfxCanvas_.width() * gfxCanvas_.height() * 3);
+    return true;
 }
 
 #endif

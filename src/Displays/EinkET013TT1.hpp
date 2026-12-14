@@ -97,8 +97,10 @@ public:
     // power on sequence in parallel to drawing the UI.
     void beginPowerOn();
 
-    // The last image sent to the left eye
-    [[nodiscard]] auto getBuffer() const -> const uint8_t * { return previousBuffers_[0].get(); }
+    // The last image sent to the given eye (defaults to left eye)
+    [[nodiscard]] auto getBuffer(ScreenSide eye = ScreenSide::Left) const -> const uint8_t * {
+        return previousBuffers_[eye == ScreenSide::Right ? 1 : 0].get();
+    }
 
     // Permanently shut down the display for this execution.
     void shutdown();

@@ -44,6 +44,8 @@ public:
 
     auto buffer() -> std::unique_ptr<uint8_t[]> & override { return buffer_; };
 
+    auto copyCurrentScreenToFrameBuffer() -> bool override;
+
     auto getSkipSignalling() -> bool override { return skipSignalling_; };
 
     void setSkipSignalling(bool skip) override { skipSignalling_ = skip; };
@@ -61,6 +63,7 @@ protected:
     uint16_t height_;
     std::unique_ptr<uint8_t[]> buffer_;
     bool skipSignalling_ = false;
+    bool hasDisplayedFrame_ = false;
     bool fullRefreshNext_ = false;
     QueueHandle_t renderQueue_ = nullptr;
 };

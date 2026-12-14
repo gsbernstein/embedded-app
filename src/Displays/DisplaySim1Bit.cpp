@@ -27,6 +27,7 @@ void DisplaySim1Bit::updateDisplay(DisplaySystem::UpdateType updateType, bool cl
 
     // Double buffer so we can start writing the next frame buffer while this one is getting drawn
     memcpy(buffer_.get(), gfxCanvas_.getBuffer(), gfxCanvas_.width() * gfxCanvas_.height() / 8);
+    hasDisplayedFrame_ = true;
 
     if (!skipSignalling_) {
         uint8_t in = 1;
@@ -55,6 +56,14 @@ auto DisplaySim1Bit::copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels
         const uint8_t bit = (buffer_[i >> 3] >> (7 - (i & 7))) & 0x01;
         outPixels[i] = bit != 0 ? 0xFF : 0x00;
     }
+    return true;
+}
+
+auto DisplaySim1Bit::copyCurrentScreenToFrameBuffer() -> bool {
+    if (!hasDisplayedFrame_ || !buffer_ || gfxCanvas_.getBuffer() == nullptr) {
+        return false;
+    }
+    memcpy(gfxCanvas_.getBuffer(), buffer_.get(), gfxCanvas_.width() * gfxCanvas_.height() / 8);
     return true;
 }
 
