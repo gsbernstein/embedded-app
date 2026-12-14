@@ -1,0 +1,11 @@
+{
+  "latest_glasses_firmware": {
+    "version": "release/v1.6.0-45-g0aead9fe",
+    "app_sha256": "01a7b33d33deca296b1b50a2a66f343eab7a71f7d4b902b99e5b5f54ff704dc6",
+    "compile_time": "2026-12-14T07:11:13",
+    "url": "https://gsbernstein.github.io/embedded-app/firmware/latest.bin",
+    "file_size": 3577840,
+    "md5_hash": "7c6fea450a06e6154825acf8d4c09d61",
+    "release_notes": "Add StereoTestScreen and MenuView stereo selection shift"
+  }
+}
