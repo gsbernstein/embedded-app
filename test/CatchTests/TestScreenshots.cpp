@@ -98,6 +98,15 @@ TEST_CASE("Simultaneous Left+Right press synthesis", "[screenshots]") {
     REQUIRE(
         detector.feed(RemoteCommand::LEFT, 30000 + SimultaneousPressDetector::PRESS_WINDOW_MS) ==
         RemoteCommand::SCREENSHOT);
+
+    // A non-chord command arriving while a press is held flushes the held press
+    // before forwarding the new command so press ordering is preserved.
+    std::vector<RemoteCommand> delivered;
+    detector.setHeldPressCallback([&delivered](RemoteCommand cmd) { delivered.push_back(cmd); });
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 40000) == RemoteCommand::NONE);
+    REQUIRE(detector.feed(RemoteCommand::ENTER, 40050) == RemoteCommand::ENTER);
+    REQUIRE(delivered == std::vector<RemoteCommand>{RemoteCommand::LEFT});
+    REQUIRE(detector.flush(999999) == RemoteCommand::NONE);
 }
 
 TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", "[screenshots]") {

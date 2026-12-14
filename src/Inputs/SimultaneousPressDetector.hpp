@@ -47,10 +47,31 @@ public:
     // command when it is superseded by a same-button repeat or an expired hold.
     auto feed(RemoteCommand command, uint32_t nowMs) -> RemoteCommand {
         if (command != RemoteCommand::LEFT && command != RemoteCommand::RIGHT) {
+            RemoteCommand held = RemoteCommand::NONE;
+            std::function<void(RemoteCommand)> cb;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (heldCommand_ != RemoteCommand::NONE) {
+                    held = heldCommand_;
+                    heldCommand_ = RemoteCommand::NONE;
+                    heldAtMs_ = 0;
+                    cb = heldPressCallback_;
+                }
+            }
+            if (held != RemoteCommand::NONE) {
+#ifndef SIMULATOR
+                cancelFlushTimer();
+#endif
+                if (cb != nullptr) {
+                    cb(held);
+                }
+            }
             return command;
         }
         RemoteCommand deliver = RemoteCommand::NONE;
+#ifndef SIMULATOR
         bool shouldArmTimer = false;
+#endif
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (heldCommand_ != RemoteCommand::NONE) {
@@ -70,14 +91,33 @@ public:
             if (deliver != RemoteCommand::SCREENSHOT) {
                 heldCommand_ = command;
                 heldAtMs_ = nowMs;
+#ifndef SIMULATOR
                 shouldArmTimer = true;
+#endif
             }
         }
-        if (shouldArmTimer) {
 #ifndef SIMULATOR
-            armFlushTimer();
-#endif
+        if (shouldArmTimer && !armFlushTimer()) {
+            std::function<void(RemoteCommand)> cb;
+            bool releaseHeld = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (heldCommand_ == command && heldAtMs_ == nowMs) {
+                    heldCommand_ = RemoteCommand::NONE;
+                    heldAtMs_ = 0;
+                    releaseHeld = true;
+                    cb = heldPressCallback_;
+                }
+            }
+            if (releaseHeld) {
+                if (deliver == RemoteCommand::NONE) {
+                    deliver = command;
+                } else if (cb != nullptr) {
+                    cb(command);
+                }
+            }
         }
+#endif
         return deliver;
     }
 
@@ -102,30 +142,46 @@ public:
     // caller (main.cpp) to route it back into the UI queue. On device the
     // flush timer invokes it; without a timer (SIMULATOR) it is unused.
     void setHeldPressCallback(std::function<void(RemoteCommand)> callback) {
+        std::lock_guard<std::mutex> lock(mutex_);
         heldPressCallback_ = std::move(callback);
     }
 
 private:
 #ifndef SIMULATOR
-    void armFlushTimer() {
+    auto armFlushTimer() -> bool {
+        std::lock_guard<std::mutex> lock(timerMutex_);
         if (flushTimer_ == nullptr) {
             flushTimer_ = xTimerCreate("PressChord", pdMS_TO_TICKS(PRESS_WINDOW_MS), pdFALSE, this,
                                        flushTimerCallback);
         }
+        if (flushTimer_ == nullptr) {
+            return false;
+        }
+        xTimerStop(flushTimer_, 0);
+        return xTimerStart(flushTimer_, 0) == pdPASS;
+    }
+
+    void cancelFlushTimer() {
+        std::lock_guard<std::mutex> lock(timerMutex_);
         if (flushTimer_ != nullptr) {
             xTimerStop(flushTimer_, 0);
-            xTimerStart(flushTimer_, 0);
         }
     }
 
     static void flushTimerCallback(TimerHandle_t timer) {
         auto *self = static_cast<SimultaneousPressDetector *>(pvTimerGetTimerID(timer));
         const auto held = self->flush(static_cast<uint32_t>(Millis()));
-        if (held != RemoteCommand::NONE && self->heldPressCallback_ != nullptr) {
-            self->heldPressCallback_(held);
+        std::function<void(RemoteCommand)> cb;
+        {
+            std::lock_guard<std::mutex> lock(self->mutex_);
+            cb = self->heldPressCallback_;
+        }
+        if (held != RemoteCommand::NONE && cb != nullptr) {
+            cb(held);
         }
     }
 
+    std::mutex timerMutex_;
     TimerHandle_t flushTimer_ = nullptr;
 #endif
 

@@ -165,12 +165,19 @@ auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSi
         std::mutex mutex;
         std::condition_variable cv;
         bool done = false;
+        bool cancelled = false;
         bool ok = false;
         std::string filename;
         size_t size = 0;
     };
     auto state = std::make_shared<SyncState>();
     uiQueue->dispatch([state]() {
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (state->cancelled) {
+                return;
+            }
+        }
         std::string name;
         size_t sz = 0;
         const bool ok = rootUi.captureScreenshot(&name, &sz);
@@ -185,6 +192,7 @@ auto CaptureScreenshotFromBackground(std::string *savedFilename, size_t *savedSi
     });
     std::unique_lock<std::mutex> lock(state->mutex);
     if (!state->cv.wait_for(lock, std::chrono::seconds(5), [&state]() { return state->done; })) {
+        state->cancelled = true;
         return false;
     }
     if (savedFilename != nullptr) {

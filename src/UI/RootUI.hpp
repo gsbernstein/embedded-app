@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "Displays/DisplaySystem.hpp"
@@ -104,5 +105,5 @@ protected:
     Telemetry &telemetry_;
     std::shared_ptr<SolDrm> solDrm_;
     ScreenshotStore *screenshotStore_ = nullptr;
-    bool screenshotPopupActive_ = false;
+    std::weak_ptr<Screen> screenshotPopup_;
 };

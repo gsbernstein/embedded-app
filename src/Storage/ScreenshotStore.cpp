@@ -263,10 +263,6 @@ auto ScreenshotStore::capture(const DisplaySystem &display, std::string *savedFi
         return false;
     }
 
-    if (MAX_SCREENSHOTS > 0) {
-        pruneOldestLocked(MAX_SCREENSHOTS - 1);
-    }
-
     const std::string filename = nextFilenameLocked(timestamp);
     if (filename.empty()) {
         log_e("Failed to allocate screenshot filename");
@@ -294,6 +290,10 @@ auto ScreenshotStore::capture(const DisplaySystem &display, std::string *savedFi
         log_e("Failed moving %s to %s", tempPath.c_str(), finalPath.c_str());
         fileSystem_.remove(tempPath);
         return false;
+    }
+
+    if (MAX_SCREENSHOTS > 0) {
+        pruneOldestLocked(MAX_SCREENSHOTS);
     }
 
     log_i("Saved screenshot %s (%zu bytes)", finalPath.c_str(), pngBytes.size());
@@ -435,6 +435,10 @@ void ScreenshotStore::registerCommands(DirectCommand &directCommand, CaptureCall
                 return true;
             }
             const std::string sha = CalculateBufferHash(data.data(), data.size());
+            if (sha.empty()) {
+                txLine("SCREENSHOTS GET ERROR hash_failed");
+                return true;
+            }
             txLine(StringFormat("SCREENSHOTS DATA_START %s %zu %s", arg.c_str(), data.size(),
                                 sha.c_str()));
 

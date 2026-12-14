@@ -155,14 +155,14 @@ auto RootUI::captureScreenshot(std::string *savedFilename, size_t *savedSize) ->
 
 void RootUI::processCommand(RemoteCommand command) {
     if (command == RemoteCommand::SCREENSHOT) {
-        if (screenshotPopupActive_ || screenStack_.empty()) {
+        if (!screenshotPopup_.expired() || screenStack_.empty()) {
             return;
         }
         const bool ok = captureScreenshot();
-        screenshotPopupActive_ = true;
-        showTemporaryMessage(
-            ok ? "Screenshot saved" : "Screenshot failed",
-            [this]() { screenshotPopupActive_ = false; }, 1200);
+        if (std::dynamic_pointer_cast<MsgPopup>(currentScreen()) == nullptr) {
+            showTemporaryMessage(ok ? "Screenshot saved" : "Screenshot failed", []() {}, 1200);
+            screenshotPopup_ = currentScreen();
+        }
         return;
     }
     if (!screenStack_.empty()) {
