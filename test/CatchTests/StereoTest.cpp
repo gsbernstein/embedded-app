@@ -1,12 +1,26 @@
+#include <Defer/Defer.hpp>
 #include <algorithm>
 #include <array>
 #include <catch_amalgamated.hpp>
+#include <filesystem>
+#include <unistd.h>
 #include <vector>
 
 #include "DisplayUtil.hpp"
 #include "Displays/EinkUpdate.hpp"
+#include "Misc/PowerManager.hpp"
+#include "Storage/PosixFileSystem.hpp"
+#include "UI/ChargingScreen.hpp"
+#include "UI/Menu/GenericSettingsMenuScreen.hpp"
+#include "UI/Menu/MenuItemSingleLine.hpp"
+#include "UI/MsgPopup.hpp"
+#include "UI/OverTempScreen.hpp"
+#include "UI/PowerDepletedScreen.hpp"
+#include "UI/RootUI.hpp"
 
+extern Telemetry telemetry;
 extern int FakeEinkET013TT1ParticleMovement;
+extern PowerManager powerManager;
 
 TEST_CASE("Scoped scanline source settings mask individual boundary pixels", "[stereo]") {
     const Frame regular{NOCHG, WHITE, BLACK, NOCHG};
@@ -480,4 +494,126 @@ TEST_CASE("drawForEachEye stops if stereo is disabled mid-iteration", "[stereo]"
     CHECK(callCount == 1);
     CHECK(calledEye == ScreenSide::Left);
     CHECK_FALSE(display->stereoEnabled());
+}
+
+TEST_CASE("Power status bitmaps render identically into both stereo eyes", "[stereo]") {
+    auto display = createDisplay();
+    PreferencesStore prefs;
+    REQUIRE(prefs.begin(""));
+    std::array<std::shared_ptr<Screen>, 3> screens{std::make_shared<ChargingScreen>(prefs),
+                                                   std::make_shared<OverTempScreen>(),
+                                                   std::make_shared<PowerDepletedScreen>()};
+    REQUIRE(display->setStereoEnabled(true));
+    for (const auto &screen : screens) {
+        display->drawForEachEye([&](ScreenSide eye) {
+            display->fillScreen(eye == ScreenSide::Left ? display->fg : display->bg);
+        });
+        screen->render(*display);
+        auto *left = display->buffer().get();
+        auto *right = display->rightBuffer().get();
+        constexpr int pixels = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT;
+        CHECK(std::equal(left, left + pixels, right));
+        CHECK(std::any_of(left, left + pixels, [](uint8_t pixel) { return pixel == 0; }));
+        CHECK(std::any_of(left, left + pixels, [](uint8_t pixel) { return pixel == 255; }));
+    }
+}
+
+TEST_CASE("Root overlays draw in both eyes and restore clean parent screens", "[stereo]") {
+    auto display = createDisplay();
+    PreferencesStore prefs;
+    REQUIRE(prefs.begin(""));
+    RootUI root(*display, prefs, powerManager, telemetry, nullptr);
+    auto menu = std::make_shared<GenericSettingsMenuScreen>(*display, "Back");
+    menu->addMenuItem(std::make_shared<MenuItemSingleLine>("Parent", []() {}));
+    root.pushScreen(menu, true);
+    root.loop(RemoteCommand::NONE);
+    CHECK_FALSE(menu->needsRerender());
+    REQUIRE(display->setStereoEnabled(true));
+    display->drawForEachEye([&](ScreenSide) { display->fillScreen(display->bg); });
+    root.showTemporaryMessage(
+        "No history saved", []() {}, 0);
+    auto message = root.getCurrentScreen();
+    CHECK(std::equal(display->buffer().get(),
+                     display->buffer().get() + CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT,
+                     display->rightBuffer().get()));
+    message->back();
+    CHECK(root.getCurrentScreen() == menu);
+    CHECK_FALSE(menu->needsRerender());
+    for (bool clear : {false, true}) {
+        auto child = std::make_shared<GenericSettingsMenuScreen>(*display, "Child");
+        child->addMenuItem(std::make_shared<MenuItemSingleLine>("Child", []() {}));
+        root.pushScreen(child, true);
+        root.loop(RemoteCommand::NONE);
+        auto childPixels = std::vector<uint8_t>(display->buffer().get(),
+                                                display->buffer().get() +
+                                                    CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT);
+        root.popScreen(clear, true);
+        CHECK(root.getCurrentScreen() == menu);
+        CHECK_FALSE(std::equal(childPixels.begin(), childPixels.end(), display->buffer().get()));
+    }
+}
+
+TEST_CASE("Saved depth errors remain above initial startup screens", "[stereo]") {
+    auto display = createDisplay();
+    PreferencesStore prefs;
+    REQUIRE(prefs.begin(""));
+    prefs.stereoDisparity.set(DisplaySystem::MAX_STEREO_DISPARITY + 1);
+    prefs.dontShowWelcome.set(true);
+    char directory[] = "/tmp/sol-startup-depth-XXXXXX";
+    REQUIRE(mkdtemp(directory) != nullptr);
+    defer { std::filesystem::remove_all(directory); };
+    PosixFileSystem fileSystem(directory);
+    LightingController lighting(prefs);
+    Battery battery(fileSystem, prefs, telemetry);
+    auto drm = std::make_shared<SolDrm>(prefs);
+    LocalStore store(fileSystem, prefs, battery, telemetry, drm);
+    RootUI root(*display, prefs, powerManager, telemetry, drm);
+    root.setup(store, fileSystem, lighting);
+    auto message = std::dynamic_pointer_cast<MsgPopup>(root.getCurrentScreen());
+    REQUIRE(message != nullptr);
+    std::vector<uint8_t> messagePixels(display->buffer().get(),
+                                       display->buffer().get() +
+                                           CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT);
+    root.loop(RemoteCommand::ENTER);
+    REQUIRE(root.getCurrentScreen() != message);
+    CHECK_FALSE(std::equal(messagePixels.begin(), messagePixels.end(), display->buffer().get()));
+}
+
+TEST_CASE("Stereo depth selection applies and rerenders immediately", "[stereo]") {
+    auto display = createDisplay();
+    PreferencesStore prefs;
+    REQUIRE(prefs.begin(""));
+    auto menu = GenericSettingsMenuScreen::stereoDepthMenu(*display, prefs, "Advanced");
+    menu->render(*display);
+    menu->clearNeedsRerender();
+    menu->setSelectedIndex(
+        DisplaySystem::MAX_STEREO_DISPARITY / DisplaySystem::STEREO_DISPARITY_STEP + 1);
+    menu->render(*display);
+    menu->clearNeedsRerender();
+    menu->processCommand(RemoteCommand::ENTER);
+    CHECK(display->stereoDisparity() == 4);
+    CHECK(menu->needsRerender());
+    menu->render(*display);
+    CHECK(prefs.stereoDisparity.get() == 4);
+    prefs.stereoDisparity.remove();
+    auto menuDepth = GenericSettingsMenuScreen::stereoDepthMenu(*display, prefs, "Advanced", true);
+    menuDepth->setSelectedIndex(4);
+    menuDepth->processCommand(RemoteCommand::ENTER);
+    CHECK(prefs.menuDisparity.get() == 4);
+    prefs.menuDisparity.remove();
+}
+
+TEST_CASE("Stereo depth persists in preferences", "[stereo]") {
+    auto tempPath = (std::filesystem::temp_directory_path() / "stereo-prefs-XXXXXX").string();
+    int fd = mkstemp(tempPath.data());
+    REQUIRE(fd >= 0);
+    REQUIRE(close(fd) == 0);
+    defer { std::filesystem::remove(tempPath); };
+    PreferencesStore prefs;
+    REQUIRE(prefs.begin(tempPath.c_str()));
+    prefs.stereoDisparity.set(-2);
+    PreferencesStore reloaded;
+    REQUIRE(reloaded.begin(tempPath.c_str()));
+    CHECK(reloaded.stereoDisparity.get() == -2);
+    reloaded.stereoDisparity.remove();
 }

@@ -49,7 +49,7 @@ public:
         setNeedsLayout();
         setFrame(defaultFrameRect().inset(-5));
 
-        draw();
+        display.drawForEachEye([this](ScreenSide) { draw(); });
         // Partial refresh so the popup overlays the current screen instead of
         // wiping it with a full-screen refresh. The e-ink driver still forces
         // an occasional full refresh to limit ghosting.

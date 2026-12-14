@@ -106,7 +106,7 @@ void RootUI::pushScreen(const std::shared_ptr<Screen> &screen, bool deferRender)
     }
 }
 
-void RootUI::popScreen(bool clearDisplay) {
+void RootUI::popScreen(bool clearDisplay, bool refreshRestoredScreen) {
     if (clearDisplay) {
         display_.clearDisplay();
     }
@@ -114,6 +114,10 @@ void RootUI::popScreen(bool clearDisplay) {
         screenStack_.pop();
     } else {
         log_e("Trying to pop screen with no screen to pop");
+    }
+    if (refreshRestoredScreen && !screenStack_.empty()) {
+        currentScreen()->setFirstLoad();
+        currentScreen()->setNeedsRerender();
     }
     // If this was called from `loop()` then we'll rerender automatically at the end of the loop.
     // Otherwise, we should rerender now.
@@ -180,9 +184,10 @@ void RootUI::clearNeedsRerender() {
 
 void RootUI::showTemporaryMessage(const std::string &msg, const std::function<void()> &cleanupFunc,
                                   int duration) {
+    bool restoreStereoScreen = display_.stereoEnabled();
     auto msgPopup = std::make_shared<MsgPopup>(display_, msg);
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-    msgPopup->setBackCallback([this, cleanupFunc]() {
+    msgPopup->setBackCallback([this, cleanupFunc, restoreStereoScreen]() {
         // We do this because we want to ensure that the cleanup function is called after the screen
         // is popped. A little unintuitive, but it's what the interface needs (see
         // popAndSetIndexOrDone -- if we did that first, there'd be an extra pop).
@@ -191,7 +196,7 @@ void RootUI::showTemporaryMessage(const std::string &msg, const std::function<vo
         // into a jarring full refresh. The popup renders via PARTIAL, so
         // dismissal should stay an overlay too; ghosting is still bounded by
         // the driver's partial-refresh counter.
-        popScreen(false);
+        popScreen(false, restoreStereoScreen);
         cleanupFunc();
     });
     pushScreen(msgPopup);
@@ -203,6 +208,9 @@ void RootUI::showTemporaryMessage(const std::string &msg, const std::function<vo
 // NOLINTNEXTLINE(readability-function-size): It's big, I know
 void RootUI::setup(LocalStore &localStore, FileSystem &fileSystem,
                    LightingController &lightingController) {
+
+    int disparity = prefs_.stereoDisparity.get().value_or(0);
+    bool savedDepthApplied = display_.setStereoDisparity(disparity);
 
     auto lastMagReading = power_.getLastMagReading();
 
@@ -2057,6 +2065,13 @@ void RootUI::setup(LocalStore &localStore, FileSystem &fileSystem,
         newMainMenu->setTabWithName("Settings");
     }
 
+    if (!savedDepthApplied) {
+        showTemporaryMessage("Could not apply the saved stereo depth.", [this]() {
+            currentScreen()->setFirstLoad();
+            currentScreen()->setNeedsRerender();
+            renderIfNeeded();
+        });
+    }
     renderIfNeeded();
     SHOW_HEAP();
 }
