@@ -296,6 +296,9 @@ void DisplaySystem::drawForEachEye(const std::function<void(ScreenSide eye)> &dr
     }
     ScreenSide previousEye = drawEye();
     for (auto eye : {ScreenSide::Left, ScreenSide::Right}) {
+        if (!stereoEnabled()) {
+            break;
+        }
         setDrawEye(eye);
         draw(eye);
     }

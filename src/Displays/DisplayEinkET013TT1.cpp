@@ -91,7 +91,7 @@ void DisplayEinkET013TT1::invertDisplay(bool newInvert) {
             driver_.setVcomNudge(0);
         }
     }
-    fillScreen(bg);
+    clearFrameBuffer();
 }
 
 #if !SIMULATOR

@@ -117,3 +117,42 @@ TEST_CASE("drawForEachEye restores draw eye for nested callbacks", "[stereo]") {
     CHECK(rightPx(15, 15) == 255);
     CHECK(rightPx(30, 30) == 255);
 }
+
+TEST_CASE("invertDisplay clears both stereo canvases", "[stereo]") {
+    auto display = createDisplay();
+    REQUIRE(display->setStereoEnabled(true));
+
+    display->invertDisplay(true);
+    display->updateDisplay(DisplaySystem::UpdateType::FULL, false);
+
+    size_t size = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT;
+    CHECK(std::all_of(display->buffer().get(), display->buffer().get() + size,
+                      [](uint8_t px) { return px == 0; }));
+    CHECK(std::all_of(display->rightBuffer().get(), display->rightBuffer().get() + size,
+                      [](uint8_t px) { return px == 0; }));
+
+    display->invertDisplay(false);
+    display->updateDisplay(DisplaySystem::UpdateType::FULL, false);
+
+    CHECK(std::all_of(display->buffer().get(), display->buffer().get() + size,
+                      [](uint8_t px) { return px == 255; }));
+    CHECK(std::all_of(display->rightBuffer().get(), display->rightBuffer().get() + size,
+                      [](uint8_t px) { return px == 255; }));
+}
+
+TEST_CASE("drawForEachEye stops if stereo is disabled mid-iteration", "[stereo]") {
+    auto display = createDisplay();
+    REQUIRE(display->setStereoEnabled(true));
+
+    int callCount = 0;
+    ScreenSide calledEye = ScreenSide::Both;
+    display->drawForEachEye([&](ScreenSide eye) {
+        callCount++;
+        calledEye = eye;
+        REQUIRE(display->setStereoEnabled(false) == false);
+    });
+
+    CHECK(callCount == 1);
+    CHECK(calledEye == ScreenSide::Left);
+    CHECK_FALSE(display->stereoEnabled());
+}
