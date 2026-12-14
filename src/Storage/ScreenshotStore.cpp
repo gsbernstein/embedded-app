@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <mbedtls/base64.h>
 #include <memory>
 #include <miniz/miniz.h>
@@ -18,6 +19,7 @@
 namespace {
 
 constexpr const char *TEMP_CAPTURE_FILENAME = ".capture.tmp";
+constexpr const char *SEQ_FILENAME = ".seq";
 constexpr size_t MAX_FILENAME_LENGTH = 64;
 constexpr size_t SERIAL_RAW_CHUNK_SIZE = 512;
 
@@ -40,20 +42,51 @@ auto filenameStem(const std::string &name) -> std::string {
     return name;
 }
 
-auto parseCounterFilename(const std::string &name, unsigned long &outNum) -> bool {
-    if (name.size() != 15 || !HasPrefix(name.c_str(), "shot-") || !HasSuffix(name, ".png")) {
+auto parseSequenceNumber(const std::string &name, unsigned long &outNum) -> bool {
+    if (!HasPrefix(name.c_str(), "shot-") || !HasSuffix(name, ".png")) {
         return false;
     }
+    size_t i = 5;
     unsigned long value = 0;
-    for (size_t i = 5; i < 11; i++) {
-        auto ch = static_cast<unsigned char>(name[i]);
-        if (std::isdigit(ch) == 0) {
-            return false;
-        }
-        value = value * 10 + static_cast<unsigned long>(ch - '0');
+    while (i < name.size() && std::isdigit(static_cast<unsigned char>(name[i])) != 0) {
+        value = value * 10 + static_cast<unsigned long>(name[i] - '0');
+        i++;
+    }
+    if (i == 5 || i >= name.size() || (name[i] != '-' && name[i] != '.')) {
+        return false;
     }
     outNum = value;
     return true;
+}
+
+auto isOlderScreenshot(const std::string &a, const std::string &b) -> bool {
+    unsigned long seqA = 0;
+    unsigned long seqB = 0;
+    const bool hasSeqA = parseSequenceNumber(a, seqA);
+    const bool hasSeqB = parseSequenceNumber(b, seqB);
+    if (hasSeqA && hasSeqB) {
+        if (seqA != seqB) {
+            return seqA < seqB;
+        }
+        return filenameStem(a) < filenameStem(b);
+    }
+    if (hasSeqA != hasSeqB) {
+        return hasSeqB;
+    }
+    return filenameStem(a) < filenameStem(b);
+}
+
+auto formatFilename(unsigned long seq, time_t timestamp) -> std::string {
+    if (timestamp > 1000000000) {
+        struct tm timeinfo {};
+        if (localtime_r(&timestamp, &timeinfo) != nullptr) {
+            char base[32] = {};
+            if (std::strftime(base, sizeof(base), "%Y%m%d-%H%M%S", &timeinfo) > 0) {
+                return StringFormat("shot-%04lu-%s.png", seq, base);
+            }
+        }
+    }
+    return StringFormat("shot-%04lu.png", seq);
 }
 
 } // namespace
@@ -191,51 +224,74 @@ auto ScreenshotStore::listPngNamesLocked() const -> std::vector<std::string> {
     return names;
 }
 
-auto ScreenshotStore::nextFilenameLocked(time_t timestamp) const -> std::string {
-    if (timestamp > 1000000000) {
-        struct tm timeinfo {};
-        if (localtime_r(&timestamp, &timeinfo) != nullptr) {
-            char base[32] = {};
-            if (std::strftime(base, sizeof(base), "%Y%m%d-%H%M%S", &timeinfo) > 0) {
-                std::string candidate = StringFormat("%s.png", base);
-                if (!fileSystem_.exists(
-                        StringFormat("%s/%s", SCREENSHOTS_DIR, candidate.c_str()))) {
-                    return candidate;
-                }
-                for (int suffix = 1; suffix <= 99; suffix++) {
-                    candidate = StringFormat("%s-%02d.png", base, suffix);
-                    if (!fileSystem_.exists(
-                            StringFormat("%s/%s", SCREENSHOTS_DIR, candidate.c_str()))) {
-                        return candidate;
-                    }
-                }
-                return "";
-            }
-        }
+auto ScreenshotStore::readSequenceFileLocked() const -> unsigned long {
+    const std::string seqPath = StringFormat("%s/%s", SCREENSHOTS_DIR, SEQ_FILENAME);
+    if (!fileSystem_.exists(seqPath)) {
+        return 0;
     }
+    SFile file = fileSystem_.open(seqPath, FILE_READ);
+    if (!file) {
+        return 0;
+    }
+    char buf[32] = {};
+    const size_t n = file.read(reinterpret_cast<uint8_t *>(buf), sizeof(buf) - 1);
+    file.close();
+    if (n == 0 || n == static_cast<size_t>(-1)) {
+        return 0;
+    }
+    buf[n] = '\0';
+    char *endPtr = nullptr;
+    const unsigned long val = std::strtoul(buf, &endPtr, 10);
+    if (endPtr == buf) {
+        return 0;
+    }
+    return val;
+}
 
-    unsigned long maxNum = 0;
+void ScreenshotStore::writeSequenceFileLocked(unsigned long seq) const {
+    const std::string seqPath = StringFormat("%s/%s", SCREENSHOTS_DIR, SEQ_FILENAME);
+    SFile file = fileSystem_.open(seqPath, FILE_WRITE, true);
+    if (!file) {
+        log_w("Failed to open %s for writing", seqPath.c_str());
+        return;
+    }
+    const std::string text = StringFormat("%lu\n", seq);
+    const size_t written = file.write(reinterpret_cast<const uint8_t *>(text.data()), text.size());
+    const int closeRes = file.close();
+    if (written != text.size() || closeRes != 0) {
+        log_w("Failed writing screenshot sequence file %s", seqPath.c_str());
+    }
+}
+
+auto ScreenshotStore::nextSequenceLocked() const -> unsigned long {
+    unsigned long maxNum = readSequenceFileLocked();
     for (const auto &name : listPngNamesLocked()) {
         unsigned long num = 0;
-        if (parseCounterFilename(name, num) && num > maxNum) {
+        if (parseSequenceNumber(name, num) && num > maxNum) {
             maxNum = num;
         }
     }
-    return StringFormat("shot-%06lu.png", maxNum + 1);
+    return maxNum + 1;
 }
 
-void ScreenshotStore::pruneOldestLocked(size_t keepLimit) {
+void ScreenshotStore::pruneOldestLocked(size_t keepLimit, const std::string &protectedName) {
     auto names = listPngNamesLocked();
     if (names.size() <= keepLimit) {
         return;
     }
-    std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b) {
-        return filenameStem(a) < filenameStem(b);
-    });
-    const size_t toDelete = names.size() - keepLimit;
-    for (size_t i = 0; i < toDelete; i++) {
-        auto path = StringFormat("%s/%s", SCREENSHOTS_DIR, names[i].c_str());
-        if (!fileSystem_.remove(path)) {
+    std::sort(names.begin(), names.end(), isOlderScreenshot);
+    size_t remaining = names.size();
+    for (const auto &name : names) {
+        if (remaining <= keepLimit) {
+            break;
+        }
+        if (name == protectedName) {
+            continue;
+        }
+        auto path = StringFormat("%s/%s", SCREENSHOTS_DIR, name.c_str());
+        if (fileSystem_.remove(path)) {
+            remaining--;
+        } else {
             log_w("Failed to prune old screenshot %s", path.c_str());
         }
     }
@@ -263,7 +319,8 @@ auto ScreenshotStore::capture(const DisplaySystem &display, std::string *savedFi
         return false;
     }
 
-    const std::string filename = nextFilenameLocked(timestamp);
+    const unsigned long seq = nextSequenceLocked();
+    const std::string filename = formatFilename(seq, timestamp);
     if (filename.empty()) {
         log_e("Failed to allocate screenshot filename");
         return false;
@@ -292,8 +349,10 @@ auto ScreenshotStore::capture(const DisplaySystem &display, std::string *savedFi
         return false;
     }
 
+    writeSequenceFileLocked(seq);
+
     if (MAX_SCREENSHOTS > 0) {
-        pruneOldestLocked(MAX_SCREENSHOTS);
+        pruneOldestLocked(MAX_SCREENSHOTS, filename);
     }
 
     log_i("Saved screenshot %s (%zu bytes)", finalPath.c_str(), pngBytes.size());
@@ -309,9 +368,8 @@ auto ScreenshotStore::capture(const DisplaySystem &display, std::string *savedFi
 auto ScreenshotStore::list() const -> std::vector<Entry> {
     std::lock_guard<std::mutex> lock(mutex_);
     auto names = listPngNamesLocked();
-    std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b) {
-        return filenameStem(a) > filenameStem(b);
-    });
+    std::sort(names.begin(), names.end(),
+              [](const std::string &a, const std::string &b) { return isOlderScreenshot(b, a); });
 
     std::vector<Entry> entries;
     entries.reserve(names.size());

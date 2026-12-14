@@ -39,8 +39,8 @@ public:
                                      SpiramVector<uint8_t> &outPng) -> bool;
 
     // Captures the currently displayed screen to `/screenshots/<name>.png`.
-    // When `timestamp > 1000000000`, uses local YYYYMMDD-HHMMSS.png (with -NN collision suffix);
-    // otherwise falls back to shot-NNNNNN.png.
+    // Every screenshot gets a monotonic sequence prefix (`shot-NNNN-YYYYMMDD-HHMMSS.png`
+    // when `timestamp > 1000000000`, or `shot-NNNN.png` otherwise) tracked via `.seq`.
     auto capture(const DisplaySystem &display, std::string *savedFilename = nullptr,
                  time_t timestamp = 0, size_t *savedSize = nullptr) -> bool;
 
@@ -59,6 +59,8 @@ private:
     mutable std::mutex mutex_;
 
     [[nodiscard]] auto listPngNamesLocked() const -> std::vector<std::string>;
-    [[nodiscard]] auto nextFilenameLocked(time_t timestamp) const -> std::string;
-    void pruneOldestLocked(size_t keepLimit);
+    [[nodiscard]] auto readSequenceFileLocked() const -> unsigned long;
+    void writeSequenceFileLocked(unsigned long seq) const;
+    [[nodiscard]] auto nextSequenceLocked() const -> unsigned long;
+    void pruneOldestLocked(size_t keepLimit, const std::string &protectedName = "");
 };

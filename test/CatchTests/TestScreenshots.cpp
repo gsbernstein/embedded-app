@@ -137,19 +137,19 @@ TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", 
     std::string savedName1;
     size_t savedSize1 = 0;
     REQUIRE(store.capture(*display, &savedName1, fixedTs, &savedSize1));
-    REQUIRE(savedName1 == expectedBase + ".png");
+    REQUIRE(savedName1 == "shot-0001-" + expectedBase + ".png");
     REQUIRE(savedSize1 > 0);
 
     std::string savedName2;
     REQUIRE(store.capture(*display, &savedName2, fixedTs));
-    REQUIRE(savedName2 == expectedBase + "-01.png");
+    REQUIRE(savedName2 == "shot-0002-" + expectedBase + ".png");
 
     std::string fallbackName1;
     std::string fallbackName2;
     REQUIRE(store.capture(*display, &fallbackName1, 0));
-    REQUIRE(fallbackName1 == "shot-000001.png");
+    REQUIRE(fallbackName1 == "shot-0003.png");
     REQUIRE(store.capture(*display, &fallbackName2, 0));
-    REQUIRE(fallbackName2 == "shot-000002.png");
+    REQUIRE(fallbackName2 == "shot-0004.png");
 
     SpiramVector<uint8_t> pngBytes;
     REQUIRE(store.read(savedName1, pngBytes));
@@ -168,13 +168,14 @@ TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", 
 
     const auto entries = store.list();
     REQUIRE(entries.size() == 4);
-    REQUIRE(entries[0].name == "shot-000002.png");
-    REQUIRE(entries[1].name == "shot-000001.png");
+    REQUIRE(entries[0].name == fallbackName2);
+    REQUIRE(entries[1].name == fallbackName1);
     REQUIRE(entries[2].name == savedName2);
     REQUIRE(entries[3].name == savedName1);
 
     REQUIRE(ScreenshotStore::isValidFilename("20250101-120000.png"));
-    REQUIRE(ScreenshotStore::isValidFilename("shot-000001.png"));
+    REQUIRE(ScreenshotStore::isValidFilename("shot-0001.png"));
+    REQUIRE(ScreenshotStore::isValidFilename("shot-0001-20250101-120000.png"));
     REQUIRE(ScreenshotStore::isValidFilename("a_b-1.png"));
     REQUIRE_FALSE(ScreenshotStore::isValidFilename(""));
     REQUIRE_FALSE(ScreenshotStore::isValidFilename(".png"));
@@ -195,7 +196,17 @@ TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", 
     }
     REQUIRE(store.count() == ScreenshotStore::MAX_SCREENSHOTS);
     SpiramVector<uint8_t> prunedBytes;
-    REQUIRE_FALSE(store.read("shot-000001.png", prunedBytes));
-    REQUIRE(store.read("shot-000002.png", prunedBytes));
-    REQUIRE(store.read("shot-000101.png", prunedBytes));
+    REQUIRE_FALSE(store.read("shot-0005.png", prunedBytes));
+    REQUIRE(store.read("shot-0006.png", prunedBytes));
+    REQUIRE(store.read("shot-0105.png", prunedBytes));
+
+    // Dated capture after clock sync at capacity must prune the oldest dateless file,
+    // not the newly saved file.
+    std::string savedAfterFull;
+    REQUIRE(store.capture(*display, &savedAfterFull, fixedTs));
+    REQUIRE(savedAfterFull == "shot-0106-" + expectedBase + ".png");
+    REQUIRE(store.count() == ScreenshotStore::MAX_SCREENSHOTS);
+    REQUIRE_FALSE(store.read("shot-0006.png", prunedBytes));
+    REQUIRE(store.read(savedAfterFull, prunedBytes));
+    REQUIRE(store.list().front().name == savedAfterFull);
 }
