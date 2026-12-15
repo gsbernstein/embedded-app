@@ -152,6 +152,15 @@ void ExperimentalMenuScreen::populateMenuItems() {
         },
         [this]() -> bool { return prefs_.altPageAdvance.get().value_or(0) != 0; }));
 
+    addMenuItem(std::make_shared<MenuItemCheckable>(
+        "Screenshot Shortcut",
+        [this]() {
+        prefs_.screenshotShortcutEnabled.set(
+            !prefs_.screenshotShortcutEnabled.get().value_or(false));
+        setNeedsRerender();
+        },
+        [this]() -> bool { return prefs_.screenshotShortcutEnabled.get().value_or(false); }));
+
     // Helper function to convert 24h to 12h format with AM/PM
     auto formatTime = [](int hour) -> std::string {
         if (hour == -1) {

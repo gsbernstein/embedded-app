@@ -109,6 +109,33 @@ TEST_CASE("Simultaneous Left+Right press synthesis", "[screenshots]") {
     REQUIRE(detector.flush(999999) == RemoteCommand::NONE);
 }
 
+TEST_CASE("SimultaneousPressDetector disabled bypasses hold", "[screenshots]") {
+    SimultaneousPressDetector detector;
+    std::vector<RemoteCommand> delivered;
+    detector.setHeldPressCallback([&delivered](RemoteCommand cmd) { delivered.push_back(cmd); });
+
+    // When disabled, LEFT and RIGHT pass through immediately without waiting
+    // for the 100ms chord window or pairing into SCREENSHOT.
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 1000, false) == RemoteCommand::LEFT);
+    REQUIRE(detector.flush(1000 + SimultaneousPressDetector::PRESS_WINDOW_MS) ==
+            RemoteCommand::NONE);
+    REQUIRE(detector.feed(RemoteCommand::RIGHT, 1001, false) == RemoteCommand::RIGHT);
+    REQUIRE(detector.flush(1001 + SimultaneousPressDetector::PRESS_WINDOW_MS) ==
+            RemoteCommand::NONE);
+    REQUIRE(delivered.empty());
+
+    // Combined hardware SCREENSHOT code passes through untouched (RootUI gates it).
+    REQUIRE(detector.feed(RemoteCommand::SCREENSHOT, 2000, false) == RemoteCommand::SCREENSHOT);
+
+    // If a press was held while enabled and the setting is disabled before the
+    // next press arrives, the held press is flushed in order before returning the
+    // new press.
+    REQUIRE(detector.feed(RemoteCommand::LEFT, 3000, true) == RemoteCommand::NONE);
+    REQUIRE(detector.feed(RemoteCommand::RIGHT, 3010, false) == RemoteCommand::RIGHT);
+    REQUIRE(delivered == std::vector<RemoteCommand>{RemoteCommand::LEFT});
+    REQUIRE(detector.flush(999999) == RemoteCommand::NONE);
+}
+
 TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", "[screenshots]") {
     const std::string tempDir = MakeTempDir();
     defer { std::filesystem::remove_all(tempDir); };

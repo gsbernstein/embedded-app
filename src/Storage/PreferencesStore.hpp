@@ -563,6 +563,7 @@ public:
           // to add a new boolFlag with incrementing value.
           excludeDisconnectedBattery(boolFlags_, 26),
           justUpdatedFirmware(boolFlags_, 27),
+          screenshotShortcutEnabled(boolFlags_, 28),
           preferencesStoreMigrationVersion_(*this, "ps-version"),
           boolFlags_(*this, "bool-flags") {}
     // clang-format on
@@ -927,6 +928,9 @@ public:
     PrefsItem<std::string> userEmail;
     BooleanFlag excludeDisconnectedBattery;
     BooleanFlag justUpdatedFirmware;
+    // Enables the Left+Right screenshot shortcut (and its 100ms chord-detection delay); default
+    // false.
+    BooleanFlag screenshotShortcutEnabled;
 
     // These are RTC_SLOW_MEM variables that persist across deep sleep / wake cycles but will be
     // reset on power cycles

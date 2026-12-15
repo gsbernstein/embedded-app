@@ -155,6 +155,9 @@ auto RootUI::captureScreenshot(std::string *savedFilename, size_t *savedSize) ->
 
 void RootUI::processCommand(RemoteCommand command) {
     if (command == RemoteCommand::SCREENSHOT) {
+        if (!prefs_.screenshotShortcutEnabled.get().value_or(false)) {
+            return;
+        }
         if (!screenshotPopup_.expired() || screenStack_.empty()) {
             return;
         }
