@@ -16,9 +16,12 @@
 #include "UI/MsgPopup.hpp"
 #include "UI/OverTempScreen.hpp"
 #include "UI/PowerDepletedScreen.hpp"
+#include "UI/ReadableScreen.hpp"
 #include "UI/RootUI.hpp"
+#include "ViewTestCommon.hpp"
 
 extern Telemetry telemetry;
+extern int simulatorTestMinutes;
 extern int FakeEinkET013TT1ParticleMovement;
 extern PowerManager powerManager;
 
@@ -616,4 +619,366 @@ TEST_CASE("Stereo depth persists in preferences", "[stereo]") {
     REQUIRE(reloaded.begin(tempPath.c_str()));
     CHECK(reloaded.stereoDisparity.get() == -2);
     reloaded.stereoDisparity.remove();
+}
+
+TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo][book-menu]") {
+    class RecordingDisplay : public DisplayEinkET013TT1 {
+    public:
+        int backgroundRefreshes = 0;
+        int stereoReleases = 0;
+        int canvasClears = 0;
+        std::vector<uint8_t> leftBackground;
+        std::vector<uint8_t> rightBackground;
+        SolRect indicatorRect = SolRect::zero();
+        SolRect popupRefreshRect = SolRect::zero();
+
+        void clearFrameBuffer() override {
+            ++canvasClears;
+            DisplayEinkET013TT1::clearFrameBuffer();
+        }
+
+        auto setStereoEnabled(bool enabled) -> bool override {
+            if (!enabled && stereoEnabled()) {
+                ++stereoReleases;
+            }
+            return DisplayEinkET013TT1::setStereoEnabled(enabled);
+        }
+
+        void updateDisplay(UpdateType type = UNSPECIFIED, bool clear = true, int vcom = 0,
+                           UpdateType altType = UNSPECIFIED, ScreenSide eye = ScreenSide::Both,
+                           SolRect rect = SolRect::zero()) override {
+            if (type == FULL && stereoEnabled()) {
+                popupRefreshRect = rect;
+                ++backgroundRefreshes;
+                auto size = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT / 8;
+                leftBackground.assign(gfxCanvas_.getBuffer(), gfxCanvas_.getBuffer() + size);
+                auto *right =
+                    rightCanvas_.has_value() ? rightCanvas_->getBuffer() : gfxCanvas_.getBuffer();
+                rightBackground.assign(right, right + size);
+            }
+            if (type == FAST_INDICATOR) {
+                indicatorRect = rect;
+            }
+            DisplayEinkET013TT1::updateDisplay(type, clear, vcom, altType, eye, rect);
+        }
+    };
+    class TestReadableScreen : public ReadableScreen {
+    public:
+        using ReadableScreen::hidePopupMenu;
+        using ReadableScreen::ReadableScreen;
+        using ReadableScreen::setCurrentScreen;
+        using ReadableScreen::showPopupMenu;
+        auto popup() -> std::shared_ptr<NewReadablePopupMenuScreen> { return popupMenuScreen_; }
+        auto popupOpen() const -> bool { return currentScreen_ == popupMenuScreen_; }
+        void setAutopilotForTest(int speed, int lines) {
+            pageSpeed_ = speed;
+            speedLinesToSkip_ = lines;
+        }
+        auto skippedLines() const -> int { return speedLinesToSkip_; }
+    };
+
+    SetImagesFolder("Images");
+    MockClock();
+    defer { UnMockClock(); };
+    auto display = std::make_shared<RecordingDisplay>();
+    display->setSkipWaveform(false);
+    display->setSkipSignalling(true);
+    REQUIRE(display->setup());
+    bool darkMode = GENERATE(false, true);
+    display->invertDisplay(darkMode);
+    std::string imagePrefix = darkMode ? "Stereo/BookMenuDark" : "Stereo/BookMenu";
+    PreferencesStore prefs;
+    REQUIRE(prefs.begin(""));
+    prefs.cesMode.set(true);
+    prefs.firstRead.set(true);
+    prefs.autoPilotSpeed.set(0);
+    prefs.noShowPartialChapterSummary.set(true);
+    prefs.menuDisparity.set(1);
+    prefs.altPageAdvance.set(0);
+    PosixFileSystem fileSystem("./test/CatchTests/TestData");
+    // Use the app's persistent telemetry instance: callbacks can run when a later test starts
+    // FreeRTOS, after this synchronous rendering fixture has been destroyed.
+    LightingController lightingController(prefs);
+    Battery battery(fileSystem, prefs, telemetry);
+    auto solDrm = std::make_shared<SolDrm>(prefs);
+    LocalStore localStore(fileSystem, prefs, battery, telemetry, solDrm);
+    auto readable = std::make_shared<Readable>();
+    auto doc = LoadJsonDoc(fileSystem, "/readables.json");
+    readable->fromJson((*doc)["readables"][0]);
+    auto [path, fileSize] = LocalStore::readableFilePathForReading(fileSystem, readable);
+    auto stream = fileSystem.newGzipRendererStream(path.c_str());
+    auto screen = std::make_shared<TestReadableScreen>(stream, *display, readable, prefs, telemetry,
+                                                       fileSystem, lightingController, localStore,
+                                                       &fontFace0);
+
+    screen->render(*display);
+    size_t pixelCount = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT;
+    std::vector<uint8_t> page(display->buffer().get(), display->buffer().get() + pixelCount);
+    screen->showPopupMenu();
+    screen->render(*display);
+    REQUIRE(display->stereoEnabled());
+    ASSERT_STEREO_VIEW_UNCHANGED(display, imagePrefix);
+    auto popup = screen->popup();
+    auto baseFrame = popup->frame();
+    auto releases = display->stereoReleases;
+    auto clears = display->canvasClears;
+
+    popup->processCommand(RemoteCommand::DOWN);
+    screen->render(*display);
+    CHECK(popup->frame() == baseFrame);
+    CHECK(display->backgroundRefreshes == 1);
+    CHECK(display->stereoReleases == releases);
+    CHECK(display->canvasClears == clears);
+    CHECK(display->indicatorRect.size.width > 0);
+    CHECK(display->indicatorRect.size.width < CONFIG_DISPLAY_WIDTH);
+    ASSERT_STEREO_VIEW_UNCHANGED(display, imagePrefix + "Selected");
+    for (auto command : {RemoteCommand::UP, RemoteCommand::DOWN}) {
+        popup->processCommand(command);
+        screen->render(*display);
+        CHECK(display->stereoReleases == releases);
+        CHECK(display->canvasClears == clears);
+        CHECK_FALSE(popup->needsBackgroundRefresh());
+    }
+    popup->processCommand(RemoteCommand::RIGHT);
+    screen->render(*display);
+    CHECK(display->backgroundRefreshes == 2);
+    auto refreshRect = display->popupRefreshRect;
+    CHECK(refreshRect == SolRect::zero());
+    auto indicatorRect = display->indicatorRect;
+    for (int y = 0; y < CONFIG_DISPLAY_HEIGHT; ++y) {
+        for (int x = 0; x < CONFIG_DISPLAY_WIDTH; ++x) {
+            if (x < indicatorRect.origin.x || x >= indicatorRect.right() ||
+                y < indicatorRect.origin.y || y >= indicatorRect.bottom()) {
+                auto index = y * CONFIG_DISPLAY_WIDTH + x;
+                auto mask = 0x80 >> (index % 8);
+                CHECK(display->buffer()[index] ==
+                      ((display->leftBackground[index / 8] & mask) ? 255 : 0));
+                CHECK(display->rightBuffer()[index] ==
+                      ((display->rightBackground[index / 8] & mask) ? 255 : 0));
+            }
+        }
+    }
+    ASSERT_STEREO_VIEW_UNCHANGED(display, imagePrefix + "NextTab");
+    CHECK(popup->getCurrentTabTitle() == "Style");
+    popup->processCommand(RemoteCommand::RIGHT);
+    screen->render(*display);
+    CHECK(popup->getCurrentTabTitle() == "System");
+    ASSERT_STEREO_VIEW_UNCHANGED(display, imagePrefix + "System");
+    popup->processCommand(RemoteCommand::RIGHT);
+    screen->render(*display);
+    CHECK(popup->getCurrentTabTitle() == "Popup");
+    CHECK(popup->isMenuIDInTab("Popup", "Bookmark"));
+    CHECK_FALSE(popup->isMenuIDInTab("Popup", "Autopilot"));
+    CHECK_FALSE(popup->isMenuIDInTab("Popup", "Ask AI"));
+    CHECK_FALSE(popup->isMenuIDInTab("Popup", "Summary"));
+    CHECK_FALSE(popup->isMenuIDInTab("Popup", "Report Page"));
+    CHECK(popup->isMenuIDInTab("Popup", "History"));
+
+    int refreshes = display->backgroundRefreshes;
+    for (int tab = 0; tab < 8; ++tab) {
+        popup->processCommand(RemoteCommand::RIGHT);
+        screen->render(*display);
+        CHECK(display->backgroundRefreshes == tab + refreshes + 1);
+        // The top book margin lies outside every popup page and must be restored in both eyes.
+        for (int x = 0; x < CONFIG_DISPLAY_WIDTH; ++x) {
+            int y = 25;
+            auto index = y * CONFIG_DISPLAY_WIDTH + x;
+            auto mask = 1 << (7 - index % 8);
+            CHECK(((display->leftBackground[index / 8] & mask) != 0) == (page[index] != 0));
+            CHECK(((display->rightBackground[index / 8] & mask) != 0) == (page[index] != 0));
+            CHECK(display->buffer()[index] == page[index]);
+            CHECK(display->rightBuffer()[index] == page[index]);
+        }
+    }
+
+    prefs.firstAutopilotRead.set(true);
+    screen->setAutopilotForTest(1200, 4);
+    popup->processCommand(RemoteCommand::RIGHT);
+    screen->render(*display);
+    CHECK(screen->skippedLines() == 4);
+    screen->setAutopilotForTest(0, 0);
+
+    popup->setTabWithName("Popup");
+    releases = display->stereoReleases;
+    simulatorTestMinutes = 22;
+    screen->render(*display);
+    CHECK(display->stereoReleases == releases + 1);
+    ASSERT_STEREO_VIEW_UNCHANGED(display, imagePrefix + "Clock");
+    simulatorTestMinutes = 21;
+
+    for (int depth = 0; depth <= DisplaySystem::MAX_MENU_DISPARITY; ++depth) {
+        prefs.menuDisparity.set(depth);
+        screen->hidePopupMenu();
+        screen->showPopupMenu();
+        screen->render(*display);
+        CHECK(display->stereoEnabled() == (depth != 0));
+        clears = display->canvasClears;
+        releases = display->stereoReleases;
+        popup->processCommand(RemoteCommand::DOWN);
+        screen->render(*display);
+        CHECK(display->stereoEnabled() == (depth != 0));
+        CHECK(display->canvasClears == clears);
+        CHECK(display->stereoReleases == releases);
+    }
+    prefs.menuDisparity.set(1);
+    screen->render(*display);
+    CHECK(display->stereoEnabled());
+    CHECK_FALSE(popup->needsBackgroundRefresh());
+
+    for (int rotation = 0; rotation < 4; ++rotation) {
+        popup->releaseStereo();
+        display->setRotation(rotation);
+        popup->setTabWithName("Popup");
+        screen->render(*display);
+        std::vector<uint8_t> leftBefore(display->buffer().get(),
+                                        display->buffer().get() +
+                                            CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT);
+        std::vector<uint8_t> rightBefore(display->rightBuffer().get(),
+                                         display->rightBuffer().get() +
+                                             CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT);
+        popup->processCommand(RemoteCommand::DOWN);
+        screen->render(*display);
+        auto rect = display->indicatorRect;
+        int changes = 0;
+        for (int y = 0; y < CONFIG_DISPLAY_HEIGHT; ++y) {
+            for (int x = 0; x < CONFIG_DISPLAY_WIDTH; ++x) {
+                int logicalX = x;
+                int logicalY = y;
+                switch (rotation) {
+                case 1:
+                    logicalX = y;
+                    logicalY = CONFIG_DISPLAY_WIDTH - 1 - x;
+                    break;
+                case 2:
+                    logicalX = CONFIG_DISPLAY_WIDTH - 1 - x;
+                    logicalY = CONFIG_DISPLAY_HEIGHT - 1 - y;
+                    break;
+                case 3:
+                    logicalX = CONFIG_DISPLAY_HEIGHT - 1 - y;
+                    logicalY = x;
+                    break;
+                default:
+                    break;
+                }
+                bool inside = logicalX >= rect.origin.x && logicalX < rect.right() &&
+                              logicalY >= rect.origin.y && logicalY < rect.bottom();
+                auto index = y * CONFIG_DISPLAY_WIDTH + x;
+                if (!inside) {
+                    CHECK(display->buffer()[index] == leftBefore[index]);
+                    CHECK(display->rightBuffer()[index] == rightBefore[index]);
+                } else {
+                    changes += display->buffer()[index] != leftBefore[index];
+                    changes += display->rightBuffer()[index] != rightBefore[index];
+                }
+            }
+        }
+        CHECK(changes > 0);
+    }
+    popup->releaseStereo();
+    display->setRotation(0);
+
+    screen->hidePopupMenu();
+    REQUIRE_FALSE(display->stereoEnabled());
+    screen->render(*display);
+    CHECK(std::equal(page.begin(), page.end(), display->buffer().get()));
+    CHECK(std::equal(page.begin(), page.end(), display->rightBuffer().get()));
+
+    prefs.cesMode.set(false);
+    screen->processCommand(RemoteCommand::UP);
+    CHECK(screen->popupOpen());
+    screen->hidePopupMenu();
+    prefs.altPageAdvance.set(1);
+    auto oldOffset = readable->place->getOffset();
+    screen->processCommand(RemoteCommand::UP);
+    CHECK_FALSE(screen->popupOpen());
+    CHECK(readable->place->getOffset() != oldOffset);
+    screen->render(*display);
+    screen->processCommand(RemoteCommand::DOWN);
+    CHECK(screen->popupOpen());
+    screen->render(*display);
+    screen->processCommand(RemoteCommand::UP);
+    CHECK(screen->popupOpen());
+    screen->hidePopupMenu();
+    prefs.altPageAdvance.set(0);
+    prefs.cesMode.set(true);
+
+    screen->showPopupMenu();
+    screen->render(*display);
+    REQUIRE(display->stereoEnabled());
+    popup->addTab(
+        "Paging",
+        []() {
+        auto items = std::make_shared<MenuItemVector>();
+        for (int i = 0; i < 12; ++i) {
+            items->push_back(
+                std::make_shared<MenuItemSingleLine>("Paging item " + std::to_string(i), []() {}));
+        }
+        return items;
+        },
+        8);
+    popup->setTabWithName("Paging");
+    screen->render(*display);
+    releases = display->stereoReleases;
+    for (int i = 0; i < 7; ++i) {
+        popup->processCommand(RemoteCommand::DOWN);
+        screen->render(*display);
+        CHECK(display->stereoReleases == releases);
+    }
+    popup->processCommand(RemoteCommand::DOWN);
+    screen->render(*display);
+    CHECK(display->stereoReleases == releases + 1);
+    {
+        display->setSkipWaveform(true);
+        RootUI root(*display, prefs, powerManager, telemetry, nullptr);
+        screen->setFirstLoad();
+        root.pushScreen(screen, true);
+        root.loop(RemoteCommand::NONE);
+        std::vector<uint8_t> leftBeforeMessage(display->buffer().get(),
+                                               display->buffer().get() + pixelCount);
+        std::vector<uint8_t> rightBeforeMessage(display->rightBuffer().get(),
+                                                display->rightBuffer().get() + pixelCount);
+        root.showTemporaryMessage(
+            "No history saved", []() {}, 0);
+        auto message = root.getCurrentScreen();
+        message->back();
+        CHECK(root.getCurrentScreen() == screen);
+        auto rect = display->indicatorRect;
+        int bookInkPixels = 0;
+        for (int y = 0; y < CONFIG_DISPLAY_HEIGHT; ++y) {
+            for (int x = 0; x < CONFIG_DISPLAY_WIDTH; ++x) {
+                if (x < rect.origin.x || x >= rect.right() || y < rect.origin.y ||
+                    y >= rect.bottom()) {
+                    auto index = y * CONFIG_DISPLAY_WIDTH + x;
+                    CHECK(display->buffer()[index] == leftBeforeMessage[index]);
+                    CHECK(display->rightBuffer()[index] == rightBeforeMessage[index]);
+                    bookInkPixels += leftBeforeMessage[index] == (darkMode ? 255 : 0);
+                }
+            }
+        }
+        CHECK(bookInkPixels > 0);
+        root.popScreen(false);
+        display->setSkipWaveform(false);
+    }
+    class TestStereoScreen : public Screen {
+    public:
+        explicit TestStereoScreen(DisplaySystem &display) : display_(display) {}
+        ~TestStereoScreen() override { display_.setStereoEnabled(false); }
+        void render(DisplaySystem &display) override { display.setStereoEnabled(true); }
+        void processCommand(RemoteCommand) override {}
+
+    private:
+        DisplaySystem &display_;
+    };
+    auto otherScreen = std::make_shared<TestStereoScreen>(*display);
+    screen->setCurrentScreen(otherScreen);
+    REQUIRE_FALSE(display->stereoEnabled());
+    screen->render(*display);
+    REQUIRE(display->stereoEnabled());
+
+    // Destroying an inactive cached popup must not disable another screen's stereo.
+    popup.reset();
+    screen.reset();
+    REQUIRE(display->stereoEnabled());
+    otherScreen.reset();
+    REQUIRE_FALSE(display->stereoEnabled());
 }
