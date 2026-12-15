@@ -114,6 +114,7 @@ public:
     [[nodiscard]] auto copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
                                                   uint16_t &outWidth, uint16_t &outHeight) const
         -> bool override;
+    auto copyCurrentScreenToFrameBuffer() -> bool override;
 
 protected:
     [[nodiscard]] auto nativeWidth() const -> uint16_t override { return CONFIG_DISPLAY_WIDTH; }
@@ -136,6 +137,7 @@ protected:
     // The canvas currently being drawn to (gfxClass_ points at it as well)
     GFXcanvas1 *drawCanvas_ = &gfxCanvas_;
     EinkET013TT1 driver_;
+    bool hasDisplayedFrame_ = false;
     bool fullRefreshNext_ = false;
     uint16_t au4Count_ = 0;
     uint16_t numPartials_ = 0;

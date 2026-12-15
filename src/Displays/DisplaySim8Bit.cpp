@@ -27,6 +27,7 @@ void DisplaySim8Bit::updateDisplay(DisplaySystem::UpdateType updateType, bool cl
 
     // Double buffer so we can start writing the next frame buffer while this one is getting drawn
     memcpy(buffer_.get(), gfxCanvas_.getBuffer(), gfxCanvas_.width() * gfxCanvas_.height());
+    hasDisplayedFrame_ = true;
 
     if (!skipSignalling_) {
         uint8_t in = 1;
@@ -51,6 +52,14 @@ auto DisplaySim8Bit::copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels
     outHeight = height_;
     const size_t totalPixels = static_cast<size_t>(outWidth) * outHeight;
     outPixels.assign(buffer_.get(), buffer_.get() + totalPixels);
+    return true;
+}
+
+auto DisplaySim8Bit::copyCurrentScreenToFrameBuffer() -> bool {
+    if (!hasDisplayedFrame_ || !buffer_ || gfxCanvas_.getBuffer() == nullptr) {
+        return false;
+    }
+    memcpy(gfxCanvas_.getBuffer(), buffer_.get(), gfxCanvas_.width() * gfxCanvas_.height());
     return true;
 }
 

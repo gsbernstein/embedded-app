@@ -354,6 +354,8 @@ void DisplayEinkET013TT1::updateDisplay(DisplaySystem::UpdateType updateType, bo
         break;
     }
 
+    hasDisplayedFrame_ = true;
+
     // Clear buffer afterwards if argument not set to false.
     if (clearFrameBuffer) {
         this->clearFrameBuffer();
@@ -430,6 +432,25 @@ auto DisplayEinkET013TT1::copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outP
     for (size_t i = 0; i < totalPixels; i++) {
         const uint8_t bit = (src[i >> 3] >> (7 - (i & 7))) & 0x01;
         outPixels[i] = bit != 0 ? 0xFF : 0x00;
+    }
+    return true;
+}
+
+auto DisplayEinkET013TT1::copyCurrentScreenToFrameBuffer() -> bool {
+    if (!hasDisplayedFrame_) {
+        return false;
+    }
+    constexpr size_t byteSize = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT / 8;
+    const uint8_t *leftSrc = driver_.getBuffer(ScreenSide::Left);
+    if (leftSrc == nullptr || gfxCanvas_.getBuffer() == nullptr) {
+        return false;
+    }
+    memcpy(gfxCanvas_.getBuffer(), leftSrc, byteSize);
+    if (rightCanvas_.has_value()) {
+        const uint8_t *rightSrc = driver_.getBuffer(ScreenSide::Right);
+        if (rightSrc != nullptr && rightCanvas_->getBuffer() != nullptr) {
+            memcpy(rightCanvas_->getBuffer(), rightSrc, byteSize);
+        }
     }
     return true;
 }

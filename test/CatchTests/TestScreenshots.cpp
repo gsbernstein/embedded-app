@@ -17,6 +17,7 @@
 #include "Storage/PosixFileSystem.hpp"
 #include "Storage/PreferencesStore.hpp"
 #include "Storage/ScreenshotStore.hpp"
+#include "UI/MsgPopup.hpp"
 
 namespace {
 
@@ -236,4 +237,54 @@ TEST_CASE("Display copyCurrentScreenGrayscale and ScreenshotStore PNG storage", 
     REQUIRE_FALSE(store.read("shot-0006.png", prunedBytes));
     REQUIRE(store.read(savedAfterFull, prunedBytes));
     REQUIRE(store.list().front().name == savedAfterFull);
+}
+
+TEST_CASE("MsgPopup preserves background screen on render", "[screenshots]") {
+    auto display = createDisplay();
+
+    // Before any frame is displayed, copyCurrentScreenToFrameBuffer() should report false.
+    REQUIRE_FALSE(display->copyCurrentScreenToFrameBuffer());
+
+    auto checkModalOverlay = [&](bool darkMode) {
+        display->invertDisplay(darkMode);
+        display->fillScreen(display->fg);
+        display->updateDisplay(DisplaySystem::UpdateType::FULL);
+
+        MsgPopup popup(*display, "Screenshot saved");
+        popup.render(*display);
+
+        SpiramVector<uint8_t> pixels;
+        uint16_t width = 0;
+        uint16_t height = 0;
+        REQUIRE(display->copyCurrentScreenGrayscale(pixels, width, height));
+        REQUIRE(width == 256);
+        REQUIRE(height == 256);
+
+        const uint8_t expectedBg = darkMode ? 0x00 : 0xFF;
+        const uint8_t expectedFg = darkMode ? 0xFF : 0x00;
+
+        // Corners outside the centered modal must retain the background (fg) content.
+        REQUIRE(pixels[10U * width + 10U] == expectedFg);
+        REQUIRE(pixels[245U * width + 245U] == expectedFg);
+
+        // Inside the centered modal area, the opaque background fill must cover the fg backdrop
+        // while still rendering fg border/text pixels.
+        bool sawBg = false;
+        bool sawFg = false;
+        for (uint16_t y = height / 2 - 20; y <= height / 2 + 20; y++) {
+            for (uint16_t x = width / 2 - 40; x <= width / 2 + 40; x++) {
+                const uint8_t px = pixels[static_cast<size_t>(y) * width + x];
+                if (px == expectedBg) {
+                    sawBg = true;
+                } else if (px == expectedFg) {
+                    sawFg = true;
+                }
+            }
+        }
+        REQUIRE(sawBg);
+        REQUIRE(sawFg);
+    };
+
+    SECTION("Light mode") { checkModalOverlay(false); }
+    SECTION("Dark mode") { checkModalOverlay(true); }
 }

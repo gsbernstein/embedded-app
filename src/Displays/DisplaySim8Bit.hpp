@@ -47,6 +47,7 @@ public:
     [[nodiscard]] auto copyCurrentScreenGrayscale(SpiramVector<uint8_t> &outPixels,
                                                   uint16_t &outWidth, uint16_t &outHeight) const
         -> bool override;
+    auto copyCurrentScreenToFrameBuffer() -> bool override;
 
     auto getSkipSignalling() -> bool override { return skipSignalling_; };
 
@@ -63,6 +64,7 @@ protected:
     uint16_t height_;
     std::unique_ptr<uint8_t[]> buffer_;
     bool skipSignalling_ = false;
+    bool hasDisplayedFrame_ = false;
     bool fullRefreshNext_ = false;
     QueueHandle_t renderQueue_ = nullptr;
 };
