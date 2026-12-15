@@ -69,6 +69,7 @@
 #include "UI/ReadableScreen.hpp"
 #include "UI/ReleaseNotesScreen.hpp"
 #include "UI/ResizeBoxScreen.hpp"
+#include "UI/StereoTestScreen.hpp"
 #include "UI/TestAlignmentScreen.hpp"
 #include "UI/TutorialScreen.hpp"
 #include "UI/WiFiScanScreen.hpp"
@@ -1473,6 +1474,14 @@ void RootUI::setup(LocalStore &localStore, FileSystem &fileSystem,
                     std::make_shared<GenericSettingsMenuScreen>(display_, "Main Menu");
 
                 debugSettingsMenu->setBackCallback([this]() { this->popScreen(); });
+
+                debugSettingsMenu->addMenuItem(std::make_shared<MenuItemSingleLine>("Stereo Test",
+                                                                                    [this]() {
+                    auto stereoTestScreen = std::make_shared<StereoTestScreen>(display_);
+                    display_.clearDisplay();
+                    this->pushScreen(stereoTestScreen);
+                    stereoTestScreen->setBackCallback([this]() { this->popScreen(false, true); });
+                }));
 
 #if CONFIG_USE_TURN_TOUCH_REMOTE
                 debugSettingsMenu->addMenuItem(

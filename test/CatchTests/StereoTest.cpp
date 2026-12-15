@@ -10,9 +10,15 @@
 #include "Displays/EinkUpdate.hpp"
 #include "Misc/PowerManager.hpp"
 #include "Storage/PosixFileSystem.hpp"
+#include "UI/StereoTestScreen.hpp"
 #include "UI/ChargingScreen.hpp"
-#include "UI/Menu/GenericSettingsMenuScreen.hpp"
+#define protected public
+#define private public
 #include "UI/Menu/MenuItemSingleLine.hpp"
+#include "UI/Menu/MenuView.hpp"
+#undef protected
+#undef private
+#include "UI/Menu/GenericSettingsMenuScreen.hpp"
 #include "UI/MsgPopup.hpp"
 #include "UI/OverTempScreen.hpp"
 #include "UI/PowerDepletedScreen.hpp"
@@ -621,6 +627,98 @@ TEST_CASE("Stereo depth persists in preferences", "[stereo]") {
     reloaded.stereoDisparity.remove();
 }
 
+TEST_CASE("StereoTestScreen renders a separate image for each eye", "[stereo]") {
+    SetImagesFolder("Images");
+    auto display = createDisplay();
+    REQUIRE(display->supportsStereo());
+
+    {
+        auto screen = std::make_shared<StereoTestScreen>(*display);
+        const std::array<const char *, 7> pages = {"EyeCheck",   "DepthLadder", "Menu", "Text",
+                                                   "RandomDots", "Cube",        "Card"};
+        for (size_t i = 0; i < pages.size(); i++) {
+            if (i > 0) {
+                screen->processCommand(RemoteCommand::RIGHT);
+            }
+            screen->render(*display);
+            REQUIRE(display->stereoEnabled());
+            ASSERT_STEREO_VIEW_UNCHANGED(display, std::string("Stereo/") + pages[i]);
+        }
+
+        // Swapping the eyes on the eye check page puts the right eye's shape in the left eye
+        screen->processCommand(RemoteCommand::RIGHT);
+        screen->processCommand(RemoteCommand::ENTER);
+        screen->render(*display);
+        ASSERT_STEREO_VIEW_UNCHANGED(display, "Stereo/EyeCheckSwapped");
+    }
+
+    // Leaving the screen goes back to a single image for both eyes
+    REQUIRE_FALSE(display->stereoEnabled());
+    display->fillRect(10, 10, 20, 20, display->fg);
+    display->updateDisplay(DisplaySystem::UpdateType::FULL);
+    size_t size = CONFIG_DISPLAY_WIDTH * CONFIG_DISPLAY_HEIGHT;
+    CHECK(std::equal(display->buffer().get(), display->buffer().get() + size,
+                     display->rightBuffer().get()));
+}
+
+TEST_CASE("MenuView shifts selected item and indicator by selectedItemShift", "[stereo]") {
+    auto display = createDisplay();
+    MenuView menuView(*display);
+
+    class TrackingMenuItemView : public MenuItemView {
+    public:
+        using MenuItemView::MenuItemView;
+        SolRect drawnRect;
+        SolRect fastDrawnRect;
+
+        void drawInRect(SolRect rect) override { drawnRect = rect; }
+
+        void drawFastOnlyElements() override { fastDrawnRect = layoutContext_.screenFrame(); }
+
+        auto layout(LayoutContext &context, SolSize size) -> SolSize override {
+            return {size.width, 20};
+        }
+    };
+
+    auto item0 = std::make_shared<TrackingMenuItemView>(*display);
+    auto item1 = std::make_shared<TrackingMenuItemView>(*display);
+
+    menuView.addMenuItem(std::make_shared<MenuItemSingleLine>("First", []() {}));
+    menuView.addMenuItem(std::make_shared<MenuItemSingleLine>("Second", []() {}));
+    menuView.menuItemViews_[0] = item0;
+    menuView.menuItemViews_[1] = item1;
+    menuView.setFrame({{0, 0}, {100, 50}});
+    menuView.setSelectedIndex(1);
+    REQUIRE(menuView.getSelectedIndex() == 1);
+    menuView.layoutIfNeeded();
+    auto indicatorFrame = menuView.indicatorView_.frame();
+
+    int16_t shift = 3;
+    menuView.setSelectedItemShift(shift);
+
+    menuView.draw();
+
+    // Item 0 (unselected) remains unshifted
+    CHECK(item0->drawnRect.origin.x == 10);
+    // Item 1 (selected) is shifted during draw
+    CHECK(item1->drawnRect.origin.x == 10 + shift);
+
+    // After draw completes, frame is restored
+    CHECK(item0->frame().origin.x == 10);
+    CHECK(item1->frame().origin.x == 10);
+
+    menuView.drawFastElements();
+
+    // Fast drawn element for selected item is shifted
+    CHECK(item1->fastDrawnRect.origin.x == 10 + shift);
+    CHECK(item1->frame().origin.x == 10);
+    CHECK(menuView.indicatorView_.frame() == indicatorFrame);
+    display->updateDisplay(DisplaySystem::UpdateType::FULL);
+    auto indicatorX = indicatorFrame.origin.x + shift + indicatorFrame.size.width / 2;
+    auto indicatorY = indicatorFrame.origin.y + indicatorFrame.size.height / 2;
+    CHECK(display->buffer()[indicatorY * CONFIG_DISPLAY_WIDTH + indicatorX] == 0);
+}
+
 TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo][book-menu]") {
     class RecordingDisplay : public DisplayEinkET013TT1 {
     public:
@@ -959,17 +1057,7 @@ TEST_CASE("In-book menu preserves the page and restores mono on exit", "[stereo]
         root.popScreen(false);
         display->setSkipWaveform(false);
     }
-    class TestStereoScreen : public Screen {
-    public:
-        explicit TestStereoScreen(DisplaySystem &display) : display_(display) {}
-        ~TestStereoScreen() override { display_.setStereoEnabled(false); }
-        void render(DisplaySystem &display) override { display.setStereoEnabled(true); }
-        void processCommand(RemoteCommand) override {}
-
-    private:
-        DisplaySystem &display_;
-    };
-    auto otherScreen = std::make_shared<TestStereoScreen>(*display);
+    auto otherScreen = std::make_shared<StereoTestScreen>(*display);
     screen->setCurrentScreen(otherScreen);
     REQUIRE_FALSE(display->stereoEnabled());
     screen->render(*display);
