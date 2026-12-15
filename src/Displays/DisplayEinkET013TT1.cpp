@@ -410,6 +410,9 @@ void DisplayEinkET013TT1::sendBufferToSerial(const uint8_t *buffer, bool screens
 
 void DisplayEinkET013TT1::sendCurrentScreenToSerial(bool screenshot) const {
     auto buffer = driver_.getBuffer();
+    if (buffer == nullptr) {
+        return;
+    }
     sendBufferToSerial(buffer, screenshot);
 };
 

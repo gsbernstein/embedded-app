@@ -377,5 +377,13 @@ void FirmwareUpdateScreen::begin() {
     };
 
     // Note: 8192 is the size that all the esp-idf examples use for esp_http_client.
-    DispatchQueue::dispatchOneOff(updateFwIfNeeded, 8192, 0, 1, "FWUpdate");
+    if (!DispatchQueue::dispatchOneOff(updateFwIfNeeded, 8192, 0, 1, "FWUpdate")) {
+        fail("Out of memory starting update");
+        if (bleConnected) {
+#if CONFIG_USE_BLE_SERVER_PROXY
+            BLEManager::getInstance()->disconnectProxy();
+#endif
+        }
+        resumeBLE();
+    }
 }

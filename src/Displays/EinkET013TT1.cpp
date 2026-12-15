@@ -3,6 +3,7 @@
 #include "EinkET013TT1.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <driver/gpio.h>
 #include <esp_err.h>
@@ -221,7 +222,23 @@ void EinkET013TT1::init() {
     if (timerDelayNs_ == 0) {
         setFramerate(FRAMERATE_DEFAULT);
     }
-    memset(previousBuffers_, 0xFF, sizeof(previousBuffers_));
+    for (auto &buf : previousBuffers_) {
+        if (buf == nullptr) {
+            buf = SpiramArrayPtr<uint8_t>(BUFFER_SIZE);
+            if (buf == nullptr) {
+                log_w("Failed to allocate previousBuffers_ in PSRAM, falling back to malloc");
+                buf = CustomArrayPtr<uint8_t>(BUFFER_SIZE, &malloc, &free);
+            }
+            if (buf == nullptr) {
+                log_e("Failed to allocate EinkET013TT1 previousBuffers_");
+                previousBuffers_[0].reset();
+                previousBuffers_[1].reset();
+                error_ = true;
+                return;
+            }
+        }
+        memset(buf.get(), 0xFF, BUFFER_SIZE);
+    }
 
 #if !CONFIG_DISABLE_POWER_MANAGEMENT
     ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "eink", &freqLock_));
@@ -262,8 +279,13 @@ void EinkET013TT1::setBorder(BorderSetting border) {
 }
 
 void EinkET013TT1::clear(const EinkET013TT1Waveform &waveform) {
-    update(waveform, previousBuffers_[0], INT32_MAX, BC_WAVEFORM_NONE, ScreenSide::Both,
-           EinkBox::zero(), previousBuffers_[1]);
+    if (previousBuffers_[0] == nullptr || previousBuffers_[1] == nullptr) {
+        log_e("Cannot clear EinkET013TT1 without initialized previousBuffers_");
+        error_ = true;
+        return;
+    }
+    update(waveform, previousBuffers_[0].get(), INT32_MAX, BC_WAVEFORM_NONE, ScreenSide::Both,
+           EinkBox::zero(), previousBuffers_[1].get());
 }
 
 auto EinkET013TT1::checkScreenStatus(ScreenSide screen, const PumpStatus &pumpStatus,
@@ -335,6 +357,12 @@ void EinkET013TT1::updateInternal(const EinkET013TT1Waveform &waveform, const ui
                                   const uint8_t *rightBuffer, int32_t overrideVcom,
                                   const EinkET013TT1Waveform &altWaveform, ScreenSide screen,
                                   EinkBox box) {
+    if (previousBuffers_[0] == nullptr || previousBuffers_[1] == nullptr) {
+        log_e("Cannot update EinkET013TT1 without initialized previousBuffers_");
+        error_ = true;
+        return;
+    }
+
     if (overrideVcom != INT32_MAX && overrideVcom != vcomInMV_) {
         uint8_t newVcomRegisterValue = VcomMVToRegisterValue(overrideVcom);
         log_d("Overriding VCOM from %" PRIi32 " (0x%02X) to %" PRIi32 " (0x%02X)", vcomInMV_,
@@ -526,10 +554,10 @@ void EinkET013TT1::updateInternal(const EinkET013TT1Waveform &waveform, const ui
 
     // Move new buffers to be previous buffers
     if ((screen & ScreenSide::Left) != 0) {
-        memcpy(previousBuffers_[0], leftBuffer, BUFFER_SIZE);
+        memcpy(previousBuffers_[0].get(), leftBuffer, BUFFER_SIZE);
     }
     if ((screen & ScreenSide::Right) != 0) {
-        memcpy(previousBuffers_[1], rightBuffer, BUFFER_SIZE);
+        memcpy(previousBuffers_[1].get(), rightBuffer, BUFFER_SIZE);
     }
     previousBorder_ = border_;
 }
