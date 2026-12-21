@@ -481,3 +481,44 @@ TEST_CASE("drawForEachEye stops if stereo is disabled mid-iteration", "[stereo]"
     CHECK(calledEye == ScreenSide::Left);
     CHECK_FALSE(display->stereoEnabled());
 }
+
+TEST_CASE("Pending disparity full refresh is tracked per eye", "[stereo]") {
+    auto display = createDisplay();
+    auto firstEye = GENERATE(ScreenSide::Left, ScreenSide::Right);
+    auto secondEye = firstEye == ScreenSide::Left ? ScreenSide::Right : ScreenSide::Left;
+
+    display->fillRect(20, 20, 1, 1, display->fg);
+    display->updateDisplay(DisplaySystem::UpdateType::FULL, false);
+
+    REQUIRE(display->setStereoDisparity(2));
+
+    // Scoped indicator refresh on one eye must upgrade to a full refresh for that eye only,
+    // preserving the pending full refresh for the other eye.
+    display->updateDisplay(DisplaySystem::UpdateType::FAST_INDICATOR, false, 0,
+                           DisplaySystem::UpdateType::UNSPECIFIED, firstEye, {{90, 90}, {30, 30}});
+
+    auto outputFor = [&](ScreenSide eye) {
+        return eye == ScreenSide::Left ? display->buffer().get() : display->rightBuffer().get();
+    };
+    int firstShift = DisplaySystem::eyeShift(firstEye, 2);
+    int secondShift = DisplaySystem::eyeShift(secondEye, 2);
+    CHECK(outputFor(firstEye)[20 * CONFIG_DISPLAY_WIDTH + 20 + firstShift] == 0);
+    CHECK(outputFor(firstEye)[20 * CONFIG_DISPLAY_WIDTH + 20] == 255);
+    CHECK(outputFor(secondEye)[20 * CONFIG_DISPLAY_WIDTH + 20] == 0);
+
+    // Next scoped indicator refresh on the other eye must also upgrade to a full refresh so its
+    // background outside the indicator box moves to the new disparity.
+    display->updateDisplay(DisplaySystem::UpdateType::FAST_INDICATOR, false, 0,
+                           DisplaySystem::UpdateType::UNSPECIFIED, secondEye, {{90, 90}, {30, 30}});
+    CHECK(outputFor(secondEye)[20 * CONFIG_DISPLAY_WIDTH + 20 + secondShift] == 0);
+    CHECK(outputFor(secondEye)[20 * CONFIG_DISPLAY_WIDTH + 20] == 255);
+
+    // Once both eyes have received their full refresh, subsequent scoped indicator updates stay
+    // scoped and leave background pixels outside the box untouched.
+    display->fillRect(20, 20, 1, 1, display->bg);
+    display->fillRect(100, 100, 1, 1, display->fg);
+    display->updateDisplay(DisplaySystem::UpdateType::FAST_INDICATOR, true, 0,
+                           DisplaySystem::UpdateType::UNSPECIFIED, secondEye, {{90, 90}, {30, 30}});
+    CHECK(outputFor(secondEye)[20 * CONFIG_DISPLAY_WIDTH + 20 + secondShift] == 0);
+    CHECK(outputFor(secondEye)[100 * CONFIG_DISPLAY_WIDTH + 100 + secondShift] == 0);
+}
