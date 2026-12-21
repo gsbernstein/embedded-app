@@ -60,7 +60,7 @@ public:
 
     void beginPowerOn() override { driver_.beginPowerOn(); };
 
-    void clearDisplay() override { fullRefreshNext_ = true; };
+    void clearDisplay() override { fullRefreshPending_ = static_cast<uint8_t>(ScreenSide::Both); };
 
     void clearFrameBuffer() override;
 
@@ -73,6 +73,8 @@ public:
                    ? ScreenSide::Right
                    : ScreenSide::Left;
     }
+    auto setStereoDisparity(int disparity) -> bool override;
+    [[nodiscard]] auto stereoDisparity() const -> int override { return stereoDisparity_; }
 #if !SIMULATOR
     [[nodiscard]] auto frameBufferMemoryReport() const -> std::string;
 #endif
@@ -133,10 +135,14 @@ protected:
     EyeCanvas gfxCanvas_;
     // Frame buffer for the right eye, only allocated while in stereo
     std::optional<EyeCanvas> rightCanvas_;
+    std::optional<EyeCanvas> shiftedLeftCanvas_;
+    std::optional<EyeCanvas> shiftedRightCanvas_;
+    int stereoDisparity_ = 0;
     // The canvas currently being drawn to (gfxClass_ points at it as well)
     GFXcanvas1 *drawCanvas_ = &gfxCanvas_;
     EinkET013TT1 driver_;
-    bool fullRefreshNext_ = false;
+    // Bitmask of ScreenSide eyes that require a full refresh on their next update
+    uint8_t fullRefreshPending_ = 0;
     uint16_t au4Count_ = 0;
     uint16_t numPartials_ = 0;
     unsigned long firstPartialTime_ = 0;
