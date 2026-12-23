@@ -19,6 +19,7 @@
 [submodule "lib/mbedtls"]
 	path = lib/mbedtls
 	url = https://github.com/Mbed-TLS/mbedtls.git
+	shallow = true
 [submodule "components/tiny-font"]
 	path = components/tiny-font
 	url = https://github.com/gsbernstein/tiny-font.git
