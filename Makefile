@@ -15,6 +15,14 @@ CMAKE_FLAGS = -DCMAKE_BUILD_TYPE=Debug
 # This can be useful for testing the GCC build (used by CI)
 # CMAKE_FLAGS = -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=/opt/homebrew/opt/gcc/bin/gcc-14 -DCMAKE_CXX_COMPILER=/opt/homebrew/opt/gcc/bin/g++-14
 
+# Automatically use ccache when installed (override with USE_CCACHE=0)
+CCACHE := $(shell command -v ccache 2>/dev/null)
+USE_CCACHE ?= $(if $(CCACHE),1,0)
+ifeq ($(USE_CCACHE),1)
+    IDF_ENV += export IDF_CCACHE_ENABLE=1 &&
+    CMAKE_FLAGS += -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+endif
+
 # Set the TARGET to glasses-debug if unset
 TARGET ?= glasses-debug
 
